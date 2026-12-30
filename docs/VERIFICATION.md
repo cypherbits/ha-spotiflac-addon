@@ -13,7 +13,7 @@ python scripts/validate_release.py
 Result:
 
 ```text
-Release validation passed: version 0.2.4, tag not set
+Release validation passed: version 0.3.0, tag not set
 ```
 
 The validator checks `repository.yaml`, the add-on `config.yaml` required
@@ -32,17 +32,17 @@ Result:
 
 ```text
 ==> Validate add-on and release metadata
-Release validation passed: version 0.2.4, tag not set
+Release validation passed: version 0.3.0, tag not set
 ==> Clean previous test containers
 ==> Build test images
 ==> Start mock registry and sidecar
 ==> Sidecar unit tests
-Ran 24 tests in 0.113s
+Ran 30 tests in 0.135s
 OK
 ==> Entrypoint root-only options test
 Entrypoint read root-only options and started successfully.
 ==> Sidecar end-to-end tests
-Ran 5 tests in 1.423s
+Ran 5 tests in 0.766s
 OK
 ==> Stop and remove test containers
 All test suites passed.
@@ -59,28 +59,24 @@ The container under test uses the shared entrypoint and a mounted
 authentication, metadata endpoints, Range/HEAD, capacity, expiry, cancellation
 cleanup, stale-directory cleanup, ffprobe normalization, option mapping,
 environment mode, token validation, log level parsing and validation,
-root-only options handling, browser solver patch idempotency, real Mornye
-extension installation, real download, `ffprobe`, `ffmpeg -ss` seeking, and
-HTTP ranges.
+root-only options handling, browser solver patch idempotency, persistent cache
+reuse, quality-specific cache keys, corrupt-cache recovery, TTL and
+least-recently-used size eviction, real Mornye extension installation, real
+download, `ffprobe`, `ffmpeg -ss` seeking, and HTTP ranges.
 
-## Required add-on Public URL
+## Persistent cache
 
-Version `0.2.4` places `public_url` directly below the sidecar token in the
-add-on configuration and requires it when running from Home Assistant options.
-The value must be a non-empty `http://` or `https://` URL. Generic Docker
-deployments may still omit `SPOTIFLACD_PUBLIC_URL`.
+Version `0.3.0` stores completed downloads under `/data/cache` by track id and
+quality tier. A second session for the same track and quality reuses the
+cached file without invoking the download engine. Deleting a session removes
+only temporary session data and keeps the cached file. Tests verify:
 
-Unit tests verify that add-on options without `public_url` are rejected, that
-URLs without an `http(s)` scheme are rejected, and that generic environment
-mode still starts without `public_url`.
-
-## Service order and session logging
-
-Version `0.2.3` moves Deezer ahead of Amazon and Apple Music in the default
-service order, so a long Apple failure does not delay a working fallback.
-Sidecar lifecycle logs are emitted at INFO independently of Mornye verbosity
-and show the provider, codec, duration, and size when a session becomes ready
-and when it closes. The unit suite verifies the new default order.
+- second play uses the cached file and does not download again;
+- lossless and Hi-Res entries are stored separately;
+- deleting a corrupt cache file triggers a fresh download;
+- disabling the cache removes temporary session files as before;
+- entries older than the TTL are removed;
+- exceeding the size limit removes least-recently-used entries first.
 
 ## Browser WebGL compatibility patch
 
@@ -96,15 +92,6 @@ startup to add that flag when missing. The patch is applied in memory, does not
 edit the installed extension, is idempotent, and skips cleanly if `utilities`
 is unavailable.
 
-Verified against the real Mornye 2.4.7 runtime with the installed `utilities`
-extension:
-
-```text
-patch_applied= True
-flag_present= True
-flag_count= 1
-```
-
 ## Home Assistant root-only options regression
 
 Home Assistant writes `/data/options.json` as root with restricted
@@ -115,6 +102,19 @@ dropping privileges.
 The `entrypoint-test` service creates `/data/options.json` with
 `root:root` and mode `0600`, starts the real entrypoint, and verifies that
 `/healthz` responds.
+
+## Required add-on Public URL
+
+Version `0.2.4` places `public_url` directly below the sidecar token in the
+add-on configuration and requires it when running from Home Assistant options.
+The value must be a non-empty `http://` or `https://` URL. Generic Docker
+deployments may still omit `SPOTIFLACD_PUBLIC_URL`.
+
+## Service order and session logging
+
+Version `0.2.3` moves Deezer ahead of Amazon and Apple Music in the default
+service order. Sidecar lifecycle logs show provider, codec, duration, and size
+when a session becomes ready and when it closes.
 
 ## Generic Docker smoke test
 

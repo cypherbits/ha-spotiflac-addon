@@ -28,6 +28,9 @@ class RunEntrypointTests(unittest.TestCase):
                 "services": "ext:mock,ext:qobuz-web",
                 "session_ttl_seconds": 120,
                 "log_level": "info",
+                "cache_enabled": True,
+                "cache_ttl_days": 7,
+                "cache_max_gb": 5.5,
                 "sync_extensions": False,
                 "allow_private_network": True,
                 "public_url": "",
@@ -39,6 +42,9 @@ class RunEntrypointTests(unittest.TestCase):
         self.assertEqual(environ["SPOTIFLACD_SERVICES"], "ext:mock,ext:qobuz-web")
         self.assertEqual(environ["SPOTIFLACD_SESSION_TTL_SECONDS"], "120")
         self.assertEqual(environ["SPOTIFLACD_MORNYE_LOG_LEVEL"], "info")
+        self.assertEqual(environ["SPOTIFLACD_CACHE_ENABLED"], "true")
+        self.assertEqual(environ["SPOTIFLACD_CACHE_TTL_DAYS"], "7")
+        self.assertEqual(environ["SPOTIFLACD_CACHE_MAX_GB"], "5.5")
         self.assertEqual(environ["SPOTIFLACD_SYNC_EXTENSIONS"], "false")
         self.assertEqual(environ["MORNYE_EXT_ALLOW_PRIVATE_NETWORK"], "1")
         self.assertEqual(environ["SPOTIFLACD_PUBLIC_URL"], "")

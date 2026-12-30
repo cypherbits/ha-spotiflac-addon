@@ -19,6 +19,9 @@ OPTION_ENV_MAP = {
     "download_timeout_seconds": "SPOTIFLACD_DOWNLOAD_TIMEOUT_SECONDS",
     "cleanup_interval_seconds": "SPOTIFLACD_CLEANUP_INTERVAL_SECONDS",
     "log_level": "SPOTIFLACD_MORNYE_LOG_LEVEL",
+    "cache_enabled": "SPOTIFLACD_CACHE_ENABLED",
+    "cache_ttl_days": "SPOTIFLACD_CACHE_TTL_DAYS",
+    "cache_max_gb": "SPOTIFLACD_CACHE_MAX_GB",
     "sync_extensions": "SPOTIFLACD_SYNC_EXTENSIONS",
     "lossless_quality": "SPOTIFLACD_LOSSLESS_QUALITY",
     "hi_res_quality": "SPOTIFLACD_HI_RES_QUALITY",
@@ -28,7 +31,7 @@ OPTION_ENV_MAP = {
     "allow_private_network": "MORNYE_EXT_ALLOW_PRIVATE_NETWORK",
 }
 
-BOOLEAN_OPTIONS = {"sync_extensions", "allow_private_network"}
+BOOLEAN_OPTIONS = {"sync_extensions", "allow_private_network", "cache_enabled"}
 
 
 def _option_value(key: str, value: object) -> str:

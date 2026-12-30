@@ -11,6 +11,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
+from .cache import CacheEntry, TrackCache
 from .config import Settings
 from .engine import MornyeEngine
 from .errors import SessionCapacityError, SessionNotFoundError
@@ -26,7 +27,7 @@ class Session:
 
     session_id: str
     track_id: str
-    directory: Path
+    directory: Path | None
     file_path: Path
     provider: str
     audio_format: AudioFormatOut
@@ -35,6 +36,7 @@ class Session:
     created_at: float
     expires_at: float
     requests: int = 0
+    cached: bool = False
 
     def is_expired(self, now: float) -> bool:
         """Return whether the session passed its expiry timestamp."""
@@ -58,6 +60,9 @@ class SessionManager:
         self._id_factory = id_factory or (lambda: secrets.token_urlsafe(24))
         self._semaphore = asyncio.Semaphore(settings.max_sessions)
         self._sessions: dict[str, Session] = {}
+        self.cache = (
+            TrackCache(settings, clock=clock) if settings.cache_enabled else None
+        )
 
     @property
     def active_count(self) -> int:
@@ -69,11 +74,15 @@ class SessionManager:
         return list(self._sessions.values())
 
     async def prepare_storage(self) -> None:
-        """Create the temporary root and remove directories from an earlier run."""
+        """Create storage roots and remove stale session directories."""
         self.settings.temp_dir.mkdir(parents=True, exist_ok=True)
         removed = await asyncio.to_thread(self._remove_orphans_sync)
         if removed:
             LOGGER.info("Removed %d orphaned session directories", removed)
+        if self.cache is not None:
+            removed_cache = await asyncio.to_thread(self.cache.prepare)
+            if removed_cache:
+                LOGGER.info("Removed %d expired or oversized cache entries", removed_cache)
 
     def _remove_orphans_sync(self) -> int:
         count = 0
@@ -97,8 +106,26 @@ class SessionManager:
         await self.cleanup_expired()
         await self._acquire_slot()
         session_id = self._id_factory()
-        session_dir = self.settings.temp_dir / session_id
+        session_dir: Path | None = None
         try:
+            cached = (
+                await asyncio.to_thread(self.cache.get, cleaned, quality_tier)
+                if self.cache is not None
+                else None
+            )
+            if cached is not None:
+                session = self._make_session(
+                    session_id,
+                    cleaned,
+                    cached,
+                    directory=None,
+                    cached=True,
+                )
+                self._sessions[session_id] = session
+                self._log_ready(session)
+                return session
+
+            session_dir = self.settings.temp_dir / session_id
             session_dir.mkdir(parents=True, exist_ok=False)
             outcome = await self.engine.download_track(
                 f"https://open.spotify.com/track/{cleaned}",
@@ -106,34 +133,94 @@ class SessionManager:
                 selected_services,
                 session_dir,
             )
+            file_path = outcome.file_path
+            provider = outcome.provider
+            audio_format = outcome.audio_format
+            duration_ms = outcome.duration_ms
+            size_bytes = outcome.size_bytes
+            session_directory: Path | None = session_dir
+            if self.cache is not None:
+                try:
+                    entry = await asyncio.to_thread(
+                        self.cache.put,
+                        cleaned,
+                        quality_tier,
+                        outcome.file_path,
+                        provider=outcome.provider,
+                        audio_format=outcome.audio_format,
+                        duration_ms=outcome.duration_ms,
+                        size_bytes=outcome.size_bytes,
+                    )
+                except Exception as exc:  # noqa: BLE001 - cache must not break playback
+                    LOGGER.warning("Could not store completed track in cache: %s", exc)
+                else:
+                    file_path = entry.file_path
+                    provider = entry.provider
+                    audio_format = entry.audio_format
+                    duration_ms = entry.duration_ms
+                    size_bytes = entry.size_bytes
+                    session_directory = None
+                    await asyncio.to_thread(shutil.rmtree, session_dir, True)
+            now = self._clock()
+            session = Session(
+                session_id=session_id,
+                track_id=cleaned,
+                directory=session_directory,
+                file_path=file_path,
+                provider=provider,
+                audio_format=audio_format,
+                duration_ms=duration_ms,
+                size_bytes=size_bytes,
+                created_at=now,
+                expires_at=now + self.settings.session_ttl_seconds,
+                cached=False,
+            )
         except BaseException:
             self._semaphore.release()
-            await asyncio.to_thread(shutil.rmtree, session_dir, True)
+            if session_dir is not None:
+                await asyncio.to_thread(shutil.rmtree, session_dir, True)
             raise
+        self._sessions[session_id] = session
+        self._log_ready(session)
+        return session
+
+    def _make_session(
+        self,
+        session_id: str,
+        track_id: str,
+        entry: CacheEntry,
+        *,
+        directory: Path | None,
+        cached: bool,
+    ) -> Session:
         now = self._clock()
-        session = Session(
+        return Session(
             session_id=session_id,
-            track_id=cleaned,
-            directory=session_dir,
-            file_path=outcome.file_path,
-            provider=outcome.provider,
-            audio_format=outcome.audio_format,
-            duration_ms=outcome.duration_ms,
-            size_bytes=outcome.size_bytes,
+            track_id=track_id,
+            directory=directory,
+            file_path=entry.file_path,
+            provider=entry.provider,
+            audio_format=entry.audio_format,
+            duration_ms=entry.duration_ms,
+            size_bytes=entry.size_bytes,
             created_at=now,
             expires_at=now + self.settings.session_ttl_seconds,
+            cached=cached,
         )
-        self._sessions[session_id] = session
+
+    @staticmethod
+    def _log_ready(session: Session) -> None:
+        suffix = " (cache hit)" if session.cached else ""
         LOGGER.info(
-            "Session %s ready: track=%s provider=%s codec=%s duration_ms=%d size=%d",
-            session_id,
-            cleaned,
+            "Session %s ready%s: track=%s provider=%s codec=%s duration_ms=%d size=%d",
+            session.session_id,
+            suffix,
+            session.track_id,
             session.provider,
             session.audio_format.codec,
             session.duration_ms,
             session.size_bytes,
         )
-        return session
 
     async def _acquire_slot(self) -> None:
         timeout = self.settings.max_wait_seconds
@@ -165,8 +252,22 @@ class SessionManager:
         if session is None:
             raise SessionNotFoundError("Playback session not found")
         self._semaphore.release()
-        await asyncio.to_thread(shutil.rmtree, session.directory, True)
-        LOGGER.info("Session %s closed", session_id)
+        if session.directory is not None:
+            await asyncio.to_thread(shutil.rmtree, session.directory, True)
+        LOGGER.info(
+            "Session %s closed%s",
+            session_id,
+            " (cached file retained)" if session.directory is None else "",
+        )
+
+    async def cleanup_cache(self) -> int:
+        """Remove expired or oversized cached tracks."""
+        if self.cache is None:
+            return 0
+        removed = await asyncio.to_thread(self.cache.cleanup)
+        if removed:
+            LOGGER.info("Removed %d expired or oversized cache entries", removed)
+        return removed
 
     async def cleanup_expired(self) -> int:
         """Close every session whose expiry has passed."""

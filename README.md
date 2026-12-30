@@ -84,6 +84,9 @@ expose this port directly to the internet.
 | `download_timeout_seconds` | `300` | Per-track Mornye download timeout |
 | `cleanup_interval_seconds` | `60` | Expired-session cleanup interval |
 | `log_level` | `warning` | Mornye/provider log detail: `debug`, `info`, `warning`, or `error` |
+| `cache_enabled` | `true` | Keep completed downloads under `/data/cache` for reuse |
+| `cache_ttl_days` | `30` | Days since last access before a cached track is removed |
+| `cache_max_gb` | `20.0` | Maximum cache size in GiB; least-recently-used tracks are evicted first |
 | `sync_extensions` | `true` | Install/update extensions from the registry at startup |
 | `lossless_quality` | `LOSSLESS` | Mornye tier for the provider's lossless setting |
 | `hi_res_quality` | `HI_RES_LOSSLESS` | Mornye tier for the provider's Hi-Res setting |
@@ -95,6 +98,7 @@ Add-on data persists in `/data`:
 
 - `/data/mornye` — Mornye state and installed extensions.
 - `/data/tmp` — temporary playback sessions, removed after playback or expiry.
+- `/data/cache` — persistent completed downloads, retained across plays and restarts.
 
 ## Option 2: Docker Compose or Portainer
 
@@ -102,10 +106,10 @@ The generic image is published at:
 
 ```text
 ghcr.io/cypherbits/ha-spotiflac-addon:latest
-ghcr.io/cypherbits/ha-spotiflac-addon:0.2.4
+ghcr.io/cypherbits/ha-spotiflac-addon:0.3.0
 ```
 
-Use a pinned version such as `0.2.4` in production.
+Use a pinned version such as `0.3.0` in production.
 
 ### Docker Compose
 
@@ -147,6 +151,9 @@ Then deploy. No build step or local source is required.
 | `SPOTIFLACD_DOWNLOAD_TIMEOUT_SECONDS` | `300` | Per-track download timeout |
 | `SPOTIFLACD_CLEANUP_INTERVAL_SECONDS` | `60` | Cleanup interval |
 | `SPOTIFLACD_MORNYE_LOG_LEVEL` | `warning` | Mornye/provider log detail: `debug`, `info`, `warning`, or `error` |
+| `SPOTIFLACD_CACHE_ENABLED` | `true` | Keep completed downloads under `/data/cache` |
+| `SPOTIFLACD_CACHE_TTL_DAYS` | `30` | Days since last access before a cached track is removed |
+| `SPOTIFLACD_CACHE_MAX_GB` | `20` | Maximum cache size in GiB |
 | `SPOTIFLACD_SYNC_EXTENSIONS` | `true` | Sync registry extensions at startup |
 | `SPOTIFLACD_LOSSLESS_QUALITY` | `LOSSLESS` | Lossless quality tier |
 | `SPOTIFLACD_HI_RES_QUALITY` | `HI_RES_LOSSLESS` | Hi-Res quality tier |
@@ -178,6 +185,19 @@ For a sidecar on another machine:
 - If a proxy or NAT changes the public host, set `SPOTIFLACD_PUBLIC_URL` on the
   sidecar so returned audio session URLs use the reachable address.
 - The bearer token must not travel over plain HTTP on an untrusted network.
+
+## Persistent track cache
+
+Completed downloads are moved to `/data/cache/<track_id>/<quality>/` and
+reused on later plays. A cache hit creates a new playback session without
+calling Mornye again. The cache key includes the quality tier, so a lossless
+download is not reused for a Hi-Res request.
+
+Sessions in `/data/tmp` are still temporary and are removed after playback or
+expiry. Cached files are retained until `cache_ttl_days` pass without access
+or until the cache exceeds `cache_max_gb`; in that case the least recently
+used tracks are removed first. Corrupt or incomplete cache entries are
+ignored and downloaded again.
 
 ## Releases
 

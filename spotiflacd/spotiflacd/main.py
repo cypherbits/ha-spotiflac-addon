@@ -103,10 +103,11 @@ async def _cleanup_loop(manager: SessionManager, interval: int) -> None:
         await asyncio.sleep(interval)
         try:
             await manager.cleanup_expired()
+            await manager.cleanup_cache()
         except asyncio.CancelledError:
             raise
         except Exception:  # noqa: BLE001 - cleanup must never stop the loop
-            LOGGER.exception("Playback session cleanup failed")
+            LOGGER.exception("Playback session or cache cleanup failed")
 
 
 def _error_response(status_code: int, code: str, message: str) -> JSONResponse:

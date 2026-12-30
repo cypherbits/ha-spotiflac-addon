@@ -34,6 +34,19 @@ configuration:
     description: >-
       Mornye and provider log detail. Keep warning for normal use; use info or
       debug only while diagnosing a download problem.
+  cache_enabled:
+    name: Persistent track cache
+    description: >-
+      Keep completed downloads under /data/cache so replaying a track does not
+      download it again.
+  cache_ttl_days:
+    name: Cache lifetime
+    description: Days since last access before a cached track is removed.
+  cache_max_gb:
+    name: Maximum cache size
+    description: >-
+      Maximum size of the persistent cache in gigabytes. Least recently used
+      tracks are removed first when the limit is exceeded.
   sync_extensions:
     name: Sync extensions at startup
     description: Install or update extensions from the configured registry at startup.

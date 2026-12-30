@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.3.0
+
+- Add a persistent track cache under `/data/cache`, keyed by Spotify track id
+  and quality tier. Replaying a cached track creates a new playback session
+  without downloading it again.
+- Add `cache_enabled`, `cache_ttl_days`, and `cache_max_gb` options with
+  environment equivalents. Cache cleanup removes expired entries and evicts
+  least-recently-used tracks when the size limit is exceeded.
+- Session cleanup no longer deletes cached audio; temporary session
+  directories remain limited to `/data/tmp`.
+
 ## 0.2.4
 
 - Require `public_url` in the Home Assistant add-on and place it directly

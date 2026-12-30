@@ -41,6 +41,16 @@ def _env_int(name: str, default: int, minimum: int = 1) -> int:
     return value
 
 
+def _env_float(name: str, default: float, minimum: float = 0.0) -> float:
+    raw = os.getenv(name)
+    if raw is None or not raw.strip():
+        return default
+    value = float(raw)
+    if value < minimum:
+        raise ValueError(f"{name} must be at least {minimum}")
+    return value
+
+
 def _env_log_level(name: str, default: str = "warning") -> int:
     raw = os.getenv(name)
     value = (raw if raw and raw.strip() else default).strip().lower()
@@ -76,6 +86,10 @@ class Settings:
     cleanup_interval_seconds: int
     public_url: str | None = None
     mornye_log_level: int = logging.WARNING
+    cache_enabled: bool = True
+    cache_dir: Path = Path("/data/cache")
+    cache_ttl_days: int = 30
+    cache_max_gb: float = 20.0
 
     @classmethod
     def from_env(cls) -> Settings:
@@ -105,6 +119,10 @@ class Settings:
             ),
             public_url=public_url,
             mornye_log_level=_env_log_level("SPOTIFLACD_MORNYE_LOG_LEVEL"),
+            cache_enabled=_env_bool("SPOTIFLACD_CACHE_ENABLED", True),
+            cache_dir=Path(os.getenv("SPOTIFLACD_CACHE_DIR", "/data/cache")),
+            cache_ttl_days=_env_int("SPOTIFLACD_CACHE_TTL_DAYS", 30, 1),
+            cache_max_gb=_env_float("SPOTIFLACD_CACHE_MAX_GB", 20.0, 0.1),
         )
 
     def quality_for(self, requested: str | None) -> str:

@@ -122,6 +122,10 @@ def make_settings(tmp: Path, **overrides: object) -> Settings:
         "sync_extensions": False,
         "cleanup_interval_seconds": 60,
         "public_url": None,
+        "cache_enabled": False,
+        "cache_dir": tmp / "cache",
+        "cache_ttl_days": 30,
+        "cache_max_gb": 20.0,
     }
     values.update(overrides)
     return Settings(**values)  # type: ignore[arg-type]
