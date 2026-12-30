@@ -84,6 +84,11 @@ def main() -> int:
         mode = str(environment.get("SPOTIFLACD_STORAGE_MODE", ""))
         if ":-archive" not in mode:
             errors.append("compose spotiflacd must default to archive storage mode")
+        progressive = str(environment.get("SPOTIFLACD_PROGRESSIVE_STREAMING", ""))
+        if ":-false" not in progressive:
+            errors.append(
+                "compose spotiflacd must keep progressive streaming off by default"
+            )
         volumes = service.get("volumes") or []
         if not any(
             isinstance(item, str) and item.endswith(":/data")

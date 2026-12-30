@@ -8,6 +8,7 @@ import json
 import subprocess
 import sys
 import tempfile
+import time
 import zipfile
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -18,6 +19,8 @@ HOST = "0.0.0.0"
 PORT = 8080
 BASE_URL = f"http://mock-registry:{PORT}"
 TONE_PATH = Path(tempfile.gettempdir()) / "spotiflacd-test-tone.flac"
+SLOW_CHUNK_BYTES = 4096
+SLOW_DELAY_SECONDS = 0.1
 
 
 def _zip_directory(directory: Path) -> bytes:
@@ -83,6 +86,7 @@ def _build_utilities_package() -> tuple[bytes, str]:
 def _build_assets() -> dict[str, bytes]:
     _generate_tone()
     mock_package = _zip_directory(ROOT / "extension")
+    slow_package = _zip_directory(ROOT / "slow_extension")
     utilities_package, utilities_version = _build_utilities_package()
     registry = {
         "version": 1,
@@ -113,11 +117,24 @@ def _build_assets() -> dict[str, bytes]:
                 "tags": ["test", "download"],
                 "min_app_version": "1.0.0",
             },
+            {
+                "id": "mock-slow",
+                "name": "mock-slow",
+                "display_name": "Mock Slow Provider",
+                "version": "0.1.0",
+                "description": "Throttled local test provider.",
+                "download_url": f"{BASE_URL}/mock-slow.sflx",
+                "sha256": hashlib.sha256(slow_package).hexdigest(),
+                "category": "download",
+                "tags": ["test", "download"],
+                "min_app_version": "1.0.0",
+            },
         ],
     }
     return {
         "/registry.json": json.dumps(registry, indent=2).encode("utf-8"),
         "/mock.sflx": mock_package,
+        "/mock-slow.sflx": slow_package,
         "/utilities.sflx": utilities_package,
         "/tone.flac": TONE_PATH.read_bytes(),
         "/healthz": b'{"status":"ok"}',
@@ -131,7 +148,11 @@ class Handler(BaseHTTPRequestHandler):
     """Serve the prebuilt registry, extension archives, and test FLAC."""
 
     def do_GET(self) -> None:
-        payload = ASSETS.get(self.path.split("?", 1)[0])
+        path = self.path.split("?", 1)[0]
+        if path == "/slow-tone.flac":
+            self._serve_slow_tone()
+            return
+        payload = ASSETS.get(path)
         if payload is None:
             self.send_error(HTTPStatus.NOT_FOUND, "Not found")
             return
@@ -146,6 +167,20 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         try:
             self.wfile.write(payload)
+        except (BrokenPipeError, ConnectionResetError):
+            pass
+
+    def _serve_slow_tone(self) -> None:
+        payload = TONE_PATH.read_bytes()
+        self.send_response(HTTPStatus.OK)
+        self.send_header("Content-Type", "audio/flac")
+        self.send_header("Content-Length", str(len(payload)))
+        self.end_headers()
+        try:
+            for offset in range(0, len(payload), SLOW_CHUNK_BYTES):
+                self.wfile.write(payload[offset : offset + SLOW_CHUNK_BYTES])
+                self.wfile.flush()
+                time.sleep(SLOW_DELAY_SECONDS)
         except (BrokenPipeError, ConnectionResetError):
             pass
 

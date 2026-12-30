@@ -35,7 +35,15 @@ def main() -> int:
             compose("Build test images", ["build"])
         compose(
             "Start mock registry and sidecars",
-            ["up", "-d", "mock-registry", "sidecar", "sidecar-archive"],
+            [
+                "up",
+                "-d",
+                "mock-registry",
+                "sidecar",
+                "sidecar-archive",
+                "sidecar-buffered",
+                "sidecar-progressive",
+            ],
         )
         compose("Sidecar unit tests", ["run", "--rm", "--no-deps", "sidecar-unit"])
         compose("Entrypoint root-only options test", ["run", "--rm", "--no-deps", "entrypoint-test"])

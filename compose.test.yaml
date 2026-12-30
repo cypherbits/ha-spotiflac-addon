@@ -79,6 +79,84 @@ services:
       retries: 30
       start_period: 15s
 
+  sidecar-buffered:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    environment:
+      SPOTIFLACD_CONFIG_SOURCE: env
+      SPOTIFLACD_STORAGE_MODE: cache
+      SPOTIFLACD_PROGRESSIVE_STREAMING: "false"
+      SPOTIFLACD_TOKEN: test-token
+      SPOTIFLACD_SERVICES: ext:mock,ext:mock-slow
+      SPOTIFLACD_SESSION_TTL_SECONDS: "120"
+      SPOTIFLACD_MAX_SESSIONS: "2"
+      SPOTIFLACD_MAX_WAIT_SECONDS: "0"
+      SPOTIFLACD_DOWNLOAD_TIMEOUT_SECONDS: "300"
+      SPOTIFLACD_PUBLIC_URL: http://sidecar-buffered:8765
+      SPOTIFLACD_SYNC_EXTENSIONS: "true"
+      SPOTIFLACD_LOSSLESS_QUALITY: LOSSLESS
+      SPOTIFLACD_HI_RES_QUALITY: HI_RES_LOSSLESS
+      MORNYE_REGISTRIES: http://mock-registry:8080/registry.json
+      MORNYE_EXT_UPDATE_INTERVAL: "0"
+      MORNYE_EXT_ALLOW_PRIVATE_NETWORK: "1"
+    volumes:
+      - sidecar-buffered-data:/data
+    depends_on:
+      mock-registry:
+        condition: service_healthy
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "python",
+          "-c",
+          "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8765/healthz', timeout=3)",
+        ]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+      start_period: 15s
+
+  sidecar-progressive:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    environment:
+      SPOTIFLACD_CONFIG_SOURCE: env
+      SPOTIFLACD_STORAGE_MODE: cache
+      SPOTIFLACD_PROGRESSIVE_STREAMING: "true"
+      SPOTIFLACD_TOKEN: test-token
+      SPOTIFLACD_SERVICES: ext:mock,ext:mock-slow
+      SPOTIFLACD_SESSION_TTL_SECONDS: "120"
+      SPOTIFLACD_MAX_SESSIONS: "2"
+      SPOTIFLACD_MAX_WAIT_SECONDS: "0"
+      SPOTIFLACD_DOWNLOAD_TIMEOUT_SECONDS: "300"
+      SPOTIFLACD_PUBLIC_URL: http://sidecar-progressive:8765
+      SPOTIFLACD_SYNC_EXTENSIONS: "true"
+      SPOTIFLACD_LOSSLESS_QUALITY: LOSSLESS
+      SPOTIFLACD_HI_RES_QUALITY: HI_RES_LOSSLESS
+      MORNYE_REGISTRIES: http://mock-registry:8080/registry.json
+      MORNYE_EXT_UPDATE_INTERVAL: "0"
+      MORNYE_EXT_ALLOW_PRIVATE_NETWORK: "1"
+    volumes:
+      - sidecar-progressive-data:/data
+    depends_on:
+      mock-registry:
+        condition: service_healthy
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "python",
+          "-c",
+          "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8765/healthz', timeout=3)",
+        ]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+      start_period: 15s
+
   sidecar-unit:
     image: ghcr.io/mornyeapp/mornye-python:2.4.7@sha256:da3c3d0975bdd59f3bf69dd787e7dc310111527b4a1a2c38be164345970f515b
     entrypoint: ["python"]
@@ -108,11 +186,17 @@ services:
       SPOTIFLACD_TEST_URL: http://sidecar:8765
       SPOTIFLACD_ARCHIVE_TEST_URL: http://sidecar-archive:8765
       SPOTIFLACD_ARCHIVE_ROOT: /archive-data
+      SPOTIFLACD_BUFFERED_TEST_URL: http://sidecar-buffered:8765
+      SPOTIFLACD_PROGRESSIVE_TEST_URL: http://sidecar-progressive:8765
       SPOTIFLACD_TOKEN: test-token
     depends_on:
       sidecar:
         condition: service_healthy
       sidecar-archive:
+        condition: service_healthy
+      sidecar-buffered:
+        condition: service_healthy
+      sidecar-progressive:
         condition: service_healthy
     volumes:
       - ./tests/e2e:/tests/e2e:ro
@@ -121,3 +205,5 @@ services:
 volumes:
   sidecar-test-data:
   sidecar-archive-data:
+  sidecar-buffered-data:
+  sidecar-progressive-data:

@@ -8,7 +8,9 @@ import json
 import logging
 import os
 import re
+import uuid
 from collections.abc import Awaitable, Callable
+from contextlib import suppress
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -185,13 +187,7 @@ class MornyeEngine:
         size_bytes = await asyncio.to_thread(_file_size, path)
         if size_bytes is None:
             raise DownloadFailedError("The engine reported success without an audio file")
-        probe = self._probe_fn or probe_audio
-        try:
-            audio_format, duration_ms = await probe(path)
-        except AudioProbeError:
-            raise
-        except Exception as exc:  # noqa: BLE001
-            raise AudioProbeError(f"Could not inspect downloaded audio: {exc}") from exc
+        audio_format, duration_ms = await self.probe_path(path)
         return DownloadOutcome(
             file_path=path,
             provider=provider,
@@ -199,6 +195,45 @@ class MornyeEngine:
             duration_ms=duration_ms,
             size_bytes=size_bytes,
         )
+
+    async def probe_path(self, path: Path) -> tuple[AudioFormatOut, int]:
+        """Inspect a complete or temporary audio file with ffprobe."""
+        probe = self._probe_fn or probe_audio
+        try:
+            return await probe(path)
+        except AudioProbeError:
+            raise
+        except Exception as exc:  # noqa: BLE001
+            raise AudioProbeError(f"Could not inspect downloaded audio: {exc}") from exc
+
+    async def probe_prefix(
+        self, path: Path, max_bytes: int = 256 * 1024
+    ) -> tuple[AudioFormatOut, int]:
+        """Inspect a stable snapshot of a growing partial audio file."""
+        suffix = Path(path.name.removesuffix(".part")).suffix or ".audio"
+        snapshot = path.parent / f".probe-{uuid.uuid4().hex}{suffix}"
+
+        def copy_prefix() -> int:
+            with path.open("rb") as source, snapshot.open("wb") as target:
+                data = source.read(max_bytes)
+                target.write(data)
+                return len(data)
+
+        try:
+            copied = await asyncio.to_thread(copy_prefix)
+        except BaseException:
+            with suppress(OSError):
+                snapshot.unlink()
+            raise
+        if copied == 0:
+            with suppress(OSError):
+                snapshot.unlink()
+            raise AudioProbeError("The partial audio file is empty")
+        try:
+            return await self.probe_path(snapshot)
+        finally:
+            with suppress(OSError):
+                snapshot.unlink()
 
     async def _run_mornye(
         self,
@@ -267,6 +302,22 @@ def _is_inside(path: Path, root: Path) -> bool:
     except ValueError:
         return False
     return True
+
+
+def find_partial_flac_file(root: Path) -> Path | None:
+    """Return the single growing FLAC part file, if it is unambiguous."""
+    try:
+        candidates = [
+            item
+            for item in root.iterdir()
+            if item.is_file()
+            and item.name.lower().endswith(".flac.part")
+            and ".seg" not in item.name.lower()
+            and not item.name.startswith(".")
+        ]
+    except OSError:
+        return None
+    return candidates[0] if len(candidates) == 1 else None
 
 
 def _find_audio_file(root: Path) -> Path | None:

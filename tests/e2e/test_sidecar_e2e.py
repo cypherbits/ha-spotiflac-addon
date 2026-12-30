@@ -7,6 +7,7 @@ import json
 import os
 import sqlite3
 import subprocess
+import time
 import unittest
 from pathlib import Path
 
@@ -17,6 +18,12 @@ ARCHIVE_URL = os.getenv(
     "SPOTIFLACD_ARCHIVE_TEST_URL", "http://sidecar-archive:8765"
 ).rstrip("/")
 ARCHIVE_ROOT = Path(os.getenv("SPOTIFLACD_ARCHIVE_ROOT", "/archive-data"))
+BUFFERED_URL = os.getenv(
+    "SPOTIFLACD_BUFFERED_TEST_URL", "http://sidecar-buffered:8765"
+).rstrip("/")
+PROGRESSIVE_URL = os.getenv(
+    "SPOTIFLACD_PROGRESSIVE_TEST_URL", "http://sidecar-progressive:8765"
+).rstrip("/")
 TOKEN = os.getenv("SPOTIFLACD_TOKEN", "test-token")
 AUTH = {"Authorization": f"Bearer {TOKEN}"}
 
@@ -347,6 +354,149 @@ class ArchiveEndToEndTests(unittest.IsolatedAsyncioTestCase):
         await self.client.delete(f"/v1/sessions/{replay_id}", headers=AUTH)
         self.assertEqual(len(list(self.archive_audio.rglob("*.flac"))), 1)
         self.assertTrue(archived.is_file())
+
+
+class ProgressiveEndToEndTests(unittest.IsolatedAsyncioTestCase):
+    """Compare buffered and progressive playback with a throttled provider."""
+
+    async def asyncSetUp(self) -> None:
+        self.buffered = httpx.AsyncClient(base_url=BUFFERED_URL, timeout=60.0)
+        self.progressive = httpx.AsyncClient(base_url=PROGRESSIVE_URL, timeout=60.0)
+        self.addAsyncCleanup(self.buffered.aclose)
+        self.addAsyncCleanup(self.progressive.aclose)
+        await self._delete_all_sessions(self.buffered)
+        await self._delete_all_sessions(self.progressive)
+
+    async def _delete_all_sessions(self, client: httpx.AsyncClient) -> None:
+        response = await client.get("/v1/sessions", headers=AUTH)
+        if response.status_code == 200:
+            for session in response.json():
+                await client.delete(
+                    f"/v1/sessions/{session['session_id']}", headers=AUTH
+                )
+
+    async def _measure_buffered(self) -> tuple[float, float, bytes, str]:
+        started = time.perf_counter()
+        response = await self.buffered.post(
+            "/v1/streams",
+            headers=AUTH,
+            json={
+                "track_id": "mocktrack1",
+                "quality": "lossless",
+                "services": ["ext:mock-slow"],
+            },
+        )
+        self.assertEqual(response.status_code, 200, response.text)
+        post_elapsed = time.perf_counter() - started
+        created = response.json()
+        self.assertGreater(created["size_bytes"], 0)
+        session_id = created["session_id"]
+        first_byte = None
+        chunks: list[bytes] = []
+        async with self.buffered.stream(
+            "GET", f"/v1/streams/{session_id}"
+        ) as stream:
+            self.assertEqual(stream.status_code, 200)
+            async for chunk in stream.aiter_bytes():
+                if first_byte is None:
+                    first_byte = time.perf_counter() - started
+                chunks.append(chunk)
+        self.assertIsNotNone(first_byte)
+        deleted = await self.buffered.delete(
+            f"/v1/sessions/{session_id}", headers=AUTH
+        )
+        self.assertEqual(deleted.status_code, 204)
+        return post_elapsed, first_byte, b"".join(chunks), session_id
+
+    async def _play_ffmpeg(self, url: str) -> tuple[float, int, str]:
+        started = time.perf_counter()
+        process = await asyncio.create_subprocess_exec(
+            "ffmpeg",
+            "-hide_banner",
+            "-loglevel",
+            "error",
+            "-i",
+            url,
+            "-t",
+            "1",
+            "-f",
+            "null",
+            "-",
+            stdout=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.PIPE,
+        )
+        _stdout, stderr = await process.communicate()
+        return (
+            time.perf_counter() - started,
+            process.returncode or 0,
+            stderr.decode("utf-8", "replace"),
+        )
+
+    async def test_progressive_stream_starts_earlier_and_reuses_after_completion(
+        self,
+    ) -> None:
+        buffered_post, buffered_first, expected, _ = await self._measure_buffered()
+
+        started = time.perf_counter()
+        response = await self.progressive.post(
+            "/v1/streams",
+            headers=AUTH,
+            json={
+                "track_id": "mocktrack1",
+                "quality": "lossless",
+                "services": ["ext:mock-slow"],
+            },
+        )
+        self.assertEqual(response.status_code, 200, response.text)
+        progressive_post = time.perf_counter() - started
+        created = response.json()
+        self.assertEqual(created["size_bytes"], 0)
+        session_id = created["session_id"]
+        ffmpeg_task = asyncio.create_task(self._play_ffmpeg(created["url"]))
+        first_byte = None
+        chunks: list[bytes] = []
+        async with self.progressive.stream(
+            "GET", f"/v1/streams/{session_id}"
+        ) as stream:
+            self.assertEqual(stream.status_code, 200)
+            self.assertNotIn("content-length", stream.headers)
+            self.assertEqual(stream.headers["accept-ranges"], "none")
+            async for chunk in stream.aiter_bytes():
+                if first_byte is None:
+                    first_byte = time.perf_counter() - started
+                chunks.append(chunk)
+        self.assertIsNotNone(first_byte)
+        ffmpeg_elapsed, ffmpeg_code, ffmpeg_error = await ffmpeg_task
+        self.assertEqual(ffmpeg_code, 0, ffmpeg_error)
+        playback_elapsed = progressive_post + ffmpeg_elapsed
+        content = b"".join(chunks)
+        self.assertEqual(content, expected)
+        self.assertLess(progressive_post, buffered_post)
+        self.assertLess(first_byte, buffered_post)
+        print(
+            "BENCHMARK slow-download "
+            f"buffered_post={buffered_post:.3f}s "
+            f"buffered_first_byte={buffered_first:.3f}s "
+            f"progressive_post={progressive_post:.3f}s "
+            f"progressive_first_byte={first_byte:.3f}s "
+            f"progressive_ffmpeg_1s_playback={playback_elapsed:.3f}s",
+            flush=True,
+        )
+
+        completed_range = await self.progressive.get(
+            f"/v1/streams/{session_id}",
+            headers={"Range": "bytes=0-999"},
+        )
+        self.assertEqual(completed_range.status_code, 206)
+        self.assertEqual(completed_range.content, expected[:1000])
+        self.assertEqual(
+            completed_range.headers["content-range"],
+            f"bytes 0-999/{len(expected)}",
+        )
+        deleted = await self.progressive.delete(
+            f"/v1/sessions/{session_id}", headers=AUTH
+        )
+        self.assertEqual(deleted.status_code, 204)
 
 
 if __name__ == "__main__":

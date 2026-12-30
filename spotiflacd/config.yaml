@@ -1,5 +1,5 @@
 name: "SpotiFLACd"
-version: "0.4.0"
+version: "0.5.0"
 slug: "spotiflacd"
 description: >-
   SpotiFLAC/Mornye playback sidecar that resolves metadata, downloads tracks,
@@ -30,6 +30,7 @@ options:
   cache_enabled: true
   cache_ttl_days: 30
   cache_max_gb: 20.0
+  progressive_streaming: false
   sync_extensions: true
   lossless_quality: "LOSSLESS"
   hi_res_quality: "HI_RES_LOSSLESS"
@@ -49,6 +50,7 @@ schema:
   cache_enabled: bool
   cache_ttl_days: int(1,)
   cache_max_gb: float(0.1,)
+  progressive_streaming: bool
   sync_extensions: bool
   lossless_quality: str
   hi_res_quality: str

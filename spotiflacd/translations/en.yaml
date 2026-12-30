@@ -47,6 +47,12 @@ configuration:
     description: >-
       Maximum size of the persistent cache in gigabytes. Least recently used
       tracks are removed first when the limit is exceeded.
+  progressive_streaming:
+    name: Progressive streaming
+    description: >-
+      Start playback as soon as a partial FLAC is probeable instead of waiting
+      for the complete download. Falls back to buffered playback when the
+      partial file is not safely streamable. Seeking waits for completion.
   sync_extensions:
     name: Sync extensions at startup
     description: Install or update extensions from the configured registry at startup.

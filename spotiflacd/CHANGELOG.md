@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.5.0
+
+- Add opt-in progressive FLAC streaming (`progressive_streaming` /
+  `SPOTIFLACD_PROGRESSIVE_STREAMING`, default off). When a single growing
+  `audio.flac.part` is probeable, the session starts before the download
+  completes and streams without a known total size. Other formats, segmented
+  downloads, and probing failures keep the existing buffered path.
+- Keep `Range` from non-zero offsets, suffix ranges, and `HEAD` reliable by
+  waiting for download completion; error and cancellation paths clean up
+  background downloads without releasing slots or locks incorrectly.
+- Add a throttled mock provider and end-to-end benchmark covering buffered
+  versus progressive time to first byte.
+
 ## 0.4.0
 
 - Add a permanent `archive` storage mode for Docker Compose. Completed

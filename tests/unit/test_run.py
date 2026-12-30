@@ -31,6 +31,7 @@ class RunEntrypointTests(unittest.TestCase):
                 "cache_enabled": True,
                 "cache_ttl_days": 7,
                 "cache_max_gb": 5.5,
+                "progressive_streaming": True,
                 "sync_extensions": False,
                 "allow_private_network": True,
                 "public_url": "",
@@ -45,6 +46,7 @@ class RunEntrypointTests(unittest.TestCase):
         self.assertEqual(environ["SPOTIFLACD_CACHE_ENABLED"], "true")
         self.assertEqual(environ["SPOTIFLACD_CACHE_TTL_DAYS"], "7")
         self.assertEqual(environ["SPOTIFLACD_CACHE_MAX_GB"], "5.5")
+        self.assertEqual(environ["SPOTIFLACD_PROGRESSIVE_STREAMING"], "true")
         self.assertEqual(environ["SPOTIFLACD_SYNC_EXTENSIONS"], "false")
         self.assertEqual(environ["MORNYE_EXT_ALLOW_PRIVATE_NETWORK"], "1")
         self.assertEqual(environ["SPOTIFLACD_PUBLIC_URL"], "")

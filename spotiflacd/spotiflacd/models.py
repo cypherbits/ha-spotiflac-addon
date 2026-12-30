@@ -123,6 +123,7 @@ class InfoOut(BaseModel):
     max_sessions: int
     session_ttl_seconds: int
     storage_mode: str = "cache"
+    progressive_streaming: bool = False
 
 
 class ErrorBody(BaseModel):

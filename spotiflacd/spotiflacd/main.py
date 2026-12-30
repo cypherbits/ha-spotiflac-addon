@@ -42,7 +42,9 @@ from .sessions import Session, SessionManager
 
 LOGGER = logging.getLogger("spotiflacd")
 _RANGE_RE = re.compile(r"^bytes=(\d*)-(\d*)$")
+_PROGRESSIVE_RANGE_RE = re.compile(r"^bytes=0-(?:\d+)?$")
 _CHUNK_SIZE = 64 * 1024
+_PROGRESSIVE_POLL_SECONDS = 0.02
 
 _MEDIA_TYPES = {
     "flac": "audio/flac",
@@ -213,6 +215,7 @@ def create_app(
             max_sessions=services.settings.max_sessions,
             session_ttl_seconds=services.settings.session_ttl_seconds,
             storage_mode=services.settings.storage_mode,
+            progressive_streaming=services.settings.progressive_streaming,
         )
 
     @app.get(
@@ -371,14 +374,106 @@ async def _iter_file(path: Any, start: int, length: int) -> AsyncIterator[bytes]
         await asyncio.to_thread(handle.close)
 
 
+def _allows_progressive_stream(range_header: str | None) -> bool:
+    return range_header is None or bool(
+        _PROGRESSIVE_RANGE_RE.fullmatch(range_header.strip())
+    )
+
+
+async def _serve_progressive(
+    request: Request,
+    session: Session,
+    sessions: SessionManager,
+) -> Response | None:
+    if session.finished.is_set():
+        return None
+    try:
+        handle = await asyncio.to_thread(_open_file, session.file_path, 0)
+    except OSError:
+        return None
+    if session.finished.is_set():
+        await asyncio.to_thread(handle.close)
+        return None
+    media_type = _MEDIA_TYPES.get(session.audio_format.content_type) or (
+        mimetypes.guess_type(session.file_path.name)[0] or "application/octet-stream"
+    )
+    headers = {
+        "Accept-Ranges": "none",
+        "Cache-Control": "no-store",
+        "Content-Disposition": (
+            f'inline; filename="track.{session.audio_format.content_type}"'
+        ),
+        "X-Content-Type-Options": "nosniff",
+    }
+    sessions.touch(session)
+    session.requests += 1
+    sessions.begin_stream(session)
+
+    async def stream_body() -> AsyncIterator[bytes]:
+        try:
+            async for chunk in _iter_progressive(handle, session):
+                yield chunk
+        finally:
+            sessions.end_stream(session)
+
+    return StreamingResponse(
+        stream_body(),
+        status_code=200,
+        headers=headers,
+        media_type=media_type,
+    )
+
+
+async def _iter_progressive(handle: Any, session: Session) -> AsyncIterator[bytes]:
+    try:
+        while True:
+            chunk = await asyncio.to_thread(handle.read, _CHUNK_SIZE)
+            if chunk:
+                yield chunk
+                continue
+            if session.download_done.is_set():
+                tail = await asyncio.to_thread(handle.read, _CHUNK_SIZE)
+                if tail:
+                    yield tail
+                    continue
+                break
+            try:
+                await asyncio.wait_for(
+                    session.download_done.wait(),
+                    timeout=_PROGRESSIVE_POLL_SECONDS,
+                )
+            except TimeoutError:
+                pass
+    finally:
+        await asyncio.to_thread(handle.close)
+
+
 async def _serve_session(request: Request, session_id: str, *, head: bool) -> Response:
     sessions = _services(request).sessions
     try:
         session: Session = await sessions.get(session_id)
     except SessionNotFoundError as exc:
         return _error_response(exc.status_code, exc.code, exc.message)
-    size = session.size_bytes
+    if session.error_code:
+        return _error_response(
+            session.error_status, session.error_code, session.error_message
+        )
     range_header = request.headers.get("range")
+    if session.progressive and not session.finished.is_set():
+        if not head and _allows_progressive_stream(range_header):
+            progressive = await _serve_progressive(request, session, sessions)
+            if progressive is not None:
+                return progressive
+        await session.finished.wait()
+        try:
+            session = await sessions.get(session_id)
+        except SessionNotFoundError as exc:
+            return _error_response(exc.status_code, exc.code, exc.message)
+        if session.error_code:
+            return _error_response(
+                session.error_status, session.error_code, session.error_message
+            )
+    size = session.size_bytes
     status_code = 200
     start = 0
     end = size - 1

@@ -103,6 +103,7 @@ class Settings:
     storage_mode: str = "cache"
     archive_dir: Path = Path("/data/archive")
     archive_index: Path = Path("/data/state/archive.sqlite3")
+    progressive_streaming: bool = False
 
     @classmethod
     def from_env(cls) -> Settings:
@@ -142,6 +143,9 @@ class Settings:
                 os.getenv(
                     "SPOTIFLACD_ARCHIVE_INDEX", "/data/state/archive.sqlite3"
                 )
+            ),
+            progressive_streaming=_env_bool(
+                "SPOTIFLACD_PROGRESSIVE_STREAMING", False
             ),
         )
 

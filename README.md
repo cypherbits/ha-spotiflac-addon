@@ -90,6 +90,7 @@ Permanent readable archives are a Docker Compose feature.
 | `cache_enabled` | `true` | Keep completed downloads under `/data/cache` for reuse |
 | `cache_ttl_days` | `30` | Days since last access before a cached track is removed |
 | `cache_max_gb` | `20.0` | Maximum cache size in GiB; least-recently-used tracks are evicted first |
+| `progressive_streaming` | `false` | Start FLAC playback from a growing partial file when it is safely probeable; falls back to buffered playback |
 | `sync_extensions` | `true` | Install/update extensions from the registry at startup |
 | `lossless_quality` | `LOSSLESS` | Mornye tier for the provider's lossless setting |
 | `hi_res_quality` | `HI_RES_LOSSLESS` | Mornye tier for the provider's Hi-Res setting |
@@ -109,10 +110,10 @@ The generic image is published at:
 
 ```text
 ghcr.io/cypherbits/ha-spotiflac-addon:latest
-ghcr.io/cypherbits/ha-spotiflac-addon:0.4.0
+ghcr.io/cypherbits/ha-spotiflac-addon:0.5.0
 ```
 
-Use a pinned version such as `0.4.0` in production.
+Use a pinned version such as `0.5.0` in production.
 
 ### Docker Compose
 
@@ -170,6 +171,7 @@ Then deploy. No build step or local source is required.
 | `SPOTIFLACD_CACHE_MAX_GB` | `20` | Cache-mode only: maximum cache size in GiB |
 | `SPOTIFLACD_ARCHIVE_DIR` | `/data/archive` | Archive root (inside the container) |
 | `SPOTIFLACD_ARCHIVE_INDEX` | `/data/state/archive.sqlite3` | SQLite index kept outside the readable archive |
+| `SPOTIFLACD_PROGRESSIVE_STREAMING` | `false` | Opt-in progressive FLAC streaming from a probeable partial `.flac.part` |
 | `SPOTIFLACD_SYNC_EXTENSIONS` | `true` | Sync registry extensions at startup |
 | `SPOTIFLACD_LOSSLESS_QUALITY` | `LOSSLESS` | Lossless quality tier |
 | `SPOTIFLACD_HI_RES_QUALITY` | `HI_RES_LOSSLESS` | Hi-Res quality tier |
@@ -251,6 +253,36 @@ cleanup. Corrupt or incomplete cache entries are ignored and downloaded again.
 To select cache mode in Docker Compose, set `SPOTIFLACD_STORAGE_MODE=cache` in
 `.env`. The Home Assistant add-on always forces cache mode.
 
+### Progressive streaming (opt-in)
+
+Set `SPOTIFLACD_PROGRESSIVE_STREAMING=true` (or the add-on option
+`progressive_streaming`) to start playback before the download finishes. It is
+off by default.
+
+When enabled and no cached/archived file exists, the sidecar starts the Mornye
+download in the background and watches for a single growing
+`audio.flac.part`. As soon as a snapshot of its prefix is probeable as FLAC,
+the session is returned and the HTTP response streams the growing file without
+`Content-Length`. Everything else keeps the normal buffered flow: M4A or
+MP4 downloads, segmented `.segN.part` downloads, non-probeable partial files,
+provider failures, and unavailable metadata fall back to waiting for the
+complete file.
+
+Limits of this mode:
+
+- Only FLAC partial files are streamed early; lossy fallback containers stay
+  buffered.
+- Initial `GET` starts before the total size is known (`size_bytes` is `0`
+  until completion). `Range` from byte 0 and ordinary `GET` stream early;
+  `HEAD` and `Range` from a non-zero offset or suffix wait for completion and
+  then use the normal seekable response.
+- A provider failure after playback has started ends the open response early
+  and marks the session with `download_failed`.
+- The final `ffprobe` still runs before writing the cache or archive entry;
+  the active HTTP stream keeps reading the already-open file while it is
+  persisted.
+- Cache/archive replay stays unchanged and never uses progressive mode.
+
 ## Releases
 
 Each release is tagged as `vMAJOR.MINOR.PATCH`. The release workflow:
@@ -280,18 +312,19 @@ The suite:
 - validates add-on metadata and version consistency;
 - builds the real container image and starts it with a Home Assistant-style
   `/data/options.json`;
-- runs 66 unit tests covering auth, metadata routes, Range/HEAD parsing,
+- runs 82 unit tests covering auth, metadata routes, Range/HEAD parsing,
   session capacity, idle expiry, active-stream protection, cancelled waits,
   cancellation cleanup, ffprobe normalization, log level parsing, the browser
   WebGL compatibility patch, the persistent cache, archive paths and index,
-  quarantine, crash recovery, config source selection, and the shared
-  entrypoint;
+  quarantine, crash recovery, config source selection, progressive session
+  lifecycle/fallback/error handling, and the shared entrypoint;
 - verifies that the entrypoint starts with a root-only, mode `0600`
   `/data/options.json`, matching Home Assistant;
-- runs 6 end-to-end tests against a real Mornye runtime and mock registry for
-  cache and archive containers, including real download, HTTP ranges,
-  `ffmpeg -ss` seeking, readable archive layout, SQLite entries, and replay
-  without rewriting the archived file.
+- runs 7 end-to-end tests against a real Mornye runtime and mock registry for
+  cache, archive, buffered, and progressive containers, including real
+  download, HTTP ranges, `ffmpeg -ss` seeking, readable archive layout, SQLite
+  entries, replay without rewriting the archived file, and a throttled
+  provider benchmark showing time to first byte before completion.
 
 See [`docs/VERIFICATION.md`](docs/VERIFICATION.md) for recorded results.
 

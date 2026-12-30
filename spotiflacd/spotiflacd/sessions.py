@@ -8,14 +8,25 @@ import secrets
 import shutil
 import time
 from collections.abc import Callable
-from dataclasses import dataclass
+from contextlib import suppress
+from dataclasses import dataclass, field
 from pathlib import Path
 
 from .archive import ArchiveStore
 from .cache import TrackCache
 from .config import Settings
-from .engine import MornyeEngine
-from .errors import SessionBusyError, SessionCapacityError, SessionNotFoundError
+from .engine import (
+    DownloadOutcome,
+    MornyeEngine,
+    find_partial_flac_file,
+)
+from .errors import (
+    DownloadFailedError,
+    SessionBusyError,
+    SessionCapacityError,
+    SessionNotFoundError,
+    SpotiflacdError,
+)
 from .metadata import MetadataService, clean_spotify_id
 from .models import AudioFormatOut, TrackOut
 from .storage import StoredEntry
@@ -23,6 +34,7 @@ from .storage import StoredEntry
 LOGGER = logging.getLogger(__name__)
 
 _WAIT_POLL_SECONDS = 0.1
+_PROGRESSIVE_POLL_SECONDS = 0.02
 _ARCHIVE_METADATA_TIMEOUT_SECONDS = 10
 
 _LOSSLESS_CODECS = {
@@ -56,9 +68,30 @@ class Session:
     requests: int = 0
     cached: bool = False
     active_streams: int = 0
+    progressive: bool = False
+    complete: bool = True
+    finished: asyncio.Event = field(default_factory=asyncio.Event, repr=False)
+    download_done: asyncio.Event = field(default_factory=asyncio.Event, repr=False)
+    task: asyncio.Task[None] | None = field(default=None, repr=False)
+    download_task: asyncio.Task[DownloadOutcome] | None = field(
+        default=None, repr=False
+    )
+    metadata_task: asyncio.Task[TrackOut | None] | None = field(
+        default=None, repr=False
+    )
+    error_code: str | None = None
+    error_status: int = 502
+    error_message: str = ""
+
+    def __post_init__(self) -> None:
+        if self.complete:
+            self.finished.set()
+            self.download_done.set()
 
     def is_expired(self, now: float) -> bool:
         """Return whether an idle session passed its expiry timestamp."""
+        if not self.finished.is_set():
+            return False
         return self.active_streams == 0 and now >= self.expires_at
 
 
@@ -134,7 +167,7 @@ class SessionManager:
         quality: str | None = None,
         services: list[str] | None = None,
     ) -> Session:
-        """Download a track into a new session and return it when ready."""
+        """Return a ready session, streaming progressively when enabled."""
         cleaned = clean_spotify_id(track_id, "track")
         quality_tier = self.settings.quality_for(quality)
         selected_services = tuple(services) if services else self.settings.services
@@ -142,119 +175,299 @@ class SessionManager:
         await self._acquire_slot()
         session_id = self._id_factory()
         session_dir: Path | None = None
+        metadata_task: asyncio.Task[TrackOut | None] | None = None
+        download_task: asyncio.Task[DownloadOutcome] | None = None
+        lock = self._key_lock(f"{cleaned}:{quality_tier}")
+        await lock.acquire()
+        lock_transferred = False
         try:
-            async with self._key_lock(f"{cleaned}:{quality_tier}"):
-                stored = None
-                if self.cache is not None:
-                    stored = await asyncio.to_thread(
-                        self.cache.get, cleaned, quality_tier
+            stored = None
+            if self.cache is not None:
+                stored = await asyncio.to_thread(
+                    self.cache.get, cleaned, quality_tier
+                )
+            elif self.archive is not None:
+                stored = await asyncio.to_thread(
+                    self.archive.get, cleaned, quality_tier
+                )
+            if stored is not None:
+                session = self._make_session(
+                    session_id,
+                    cleaned,
+                    stored,
+                    directory=None,
+                    cached=True,
+                )
+                self._sessions[session_id] = session
+                self._log_ready(session)
+                return session
+
+            session_dir = self.settings.temp_dir / session_id
+            session_dir.mkdir(parents=True, exist_ok=False)
+            track_url = f"https://open.spotify.com/track/{cleaned}"
+            if self.settings.progressive_streaming:
+                download_task = asyncio.create_task(
+                    self.engine.download_track(
+                        track_url,
+                        quality_tier,
+                        selected_services,
+                        session_dir,
                     )
-                elif self.archive is not None:
-                    stored = await asyncio.to_thread(
-                        self.archive.get, cleaned, quality_tier
+                )
+                partial = await self._wait_for_partial(session_dir, download_task)
+                if partial is not None:
+                    partial_path, audio_format, duration_ms = partial
+                    if self.archive is not None:
+                        metadata_task = asyncio.create_task(
+                            self._archive_track_info(cleaned)
+                        )
+                    now = self._clock()
+                    session = Session(
+                        session_id=session_id,
+                        track_id=cleaned,
+                        directory=session_dir,
+                        file_path=partial_path,
+                        provider="unknown",
+                        audio_format=audio_format,
+                        duration_ms=duration_ms,
+                        size_bytes=0,
+                        created_at=now,
+                        expires_at=now + self.settings.session_ttl_seconds,
+                        progressive=True,
+                        complete=False,
                     )
-                if stored is not None:
-                    session = self._make_session(
+                    coordinator = asyncio.create_task(
+                        self._finish_progressive(
+                            session,
+                            download_task,
+                            metadata_task,
+                            quality_tier,
+                            session_dir,
+                            lock,
+                        )
+                    )
+                    session.task = coordinator
+                    session.download_task = download_task
+                    session.metadata_task = metadata_task
+                    self._sessions[session_id] = session
+                    lock_transferred = True
+                    LOGGER.info(
+                        "Session %s streaming progressively: track=%s codec=%s "
+                        "duration_ms=%d",
                         session_id,
                         cleaned,
-                        stored,
-                        directory=None,
-                        cached=True,
+                        audio_format.codec,
+                        duration_ms,
                     )
-                    self._sessions[session_id] = session
-                    self._log_ready(session)
                     return session
-
-                session_dir = self.settings.temp_dir / session_id
-                session_dir.mkdir(parents=True, exist_ok=False)
+                outcome = await download_task
+            else:
                 outcome = await self.engine.download_track(
-                    f"https://open.spotify.com/track/{cleaned}",
+                    track_url,
                     quality_tier,
                     selected_services,
                     session_dir,
                 )
-                file_path = outcome.file_path
-                provider = outcome.provider
-                audio_format = outcome.audio_format
-                duration_ms = outcome.duration_ms
-                size_bytes = outcome.size_bytes
-                session_directory: Path | None = session_dir
-                if self.cache is not None and _is_lossless(outcome.audio_format):
-                    try:
-                        entry = await asyncio.to_thread(
-                            self.cache.put,
-                            cleaned,
-                            quality_tier,
-                            outcome.file_path,
-                            provider=outcome.provider,
-                            audio_format=outcome.audio_format,
-                            duration_ms=outcome.duration_ms,
-                            size_bytes=outcome.size_bytes,
-                        )
-                    except Exception as exc:  # noqa: BLE001 - cache must not break playback
-                        LOGGER.warning("Could not store completed track in cache: %s", exc)
-                    else:
-                        file_path = entry.file_path
-                        provider = entry.provider
-                        audio_format = entry.audio_format
-                        duration_ms = entry.duration_ms
-                        size_bytes = entry.size_bytes
-                        session_directory = None
-                        await asyncio.to_thread(shutil.rmtree, session_dir, True)
-                elif self.archive is not None and _is_lossless(outcome.audio_format):
-                    try:
-                        track_info = await self._archive_track_info(cleaned)
-                        entry = await asyncio.to_thread(
-                            self.archive.put,
-                            cleaned,
-                            quality_tier,
-                            outcome.file_path,
-                            provider=outcome.provider,
-                            audio_format=outcome.audio_format,
-                            duration_ms=outcome.duration_ms,
-                            size_bytes=outcome.size_bytes,
-                            track=track_info,
-                        )
-                    except Exception as exc:  # noqa: BLE001 - archive must not break playback
-                        LOGGER.warning(
-                            "Could not store completed track in archive: %s", exc
-                        )
-                    else:
-                        file_path = entry.file_path
-                        provider = entry.provider
-                        audio_format = entry.audio_format
-                        duration_ms = entry.duration_ms
-                        size_bytes = entry.size_bytes
-                        session_directory = None
-                        await asyncio.to_thread(shutil.rmtree, session_dir, True)
-                elif self.archive is not None or self.cache is not None:
-                    LOGGER.info(
-                        "Not persisting track %s: codec %s is not lossless",
-                        cleaned,
-                        outcome.audio_format.codec,
-                    )
-                now = self._clock()
-                session = Session(
-                    session_id=session_id,
-                    track_id=cleaned,
-                    directory=session_directory,
-                    file_path=file_path,
-                    provider=provider,
-                    audio_format=audio_format,
-                    duration_ms=duration_ms,
-                    size_bytes=size_bytes,
-                    created_at=now,
-                    expires_at=now + self.settings.session_ttl_seconds,
-                    cached=False,
-                )
+            entry, session_directory = await self._persist_outcome(
+                cleaned, quality_tier, outcome, session_dir
+            )
+            now = self._clock()
+            session = self._make_session(
+                session_id,
+                cleaned,
+                entry,
+                directory=session_directory,
+                cached=False,
+                created_at=now,
+            )
         except BaseException:
+            if metadata_task is not None and not metadata_task.done():
+                metadata_task.cancel()
+                with suppress(asyncio.CancelledError):
+                    await metadata_task
+            if download_task is not None and not download_task.done():
+                download_task.cancel()
+                with suppress(asyncio.CancelledError):
+                    await download_task
             self._semaphore.release()
             if session_dir is not None:
                 await asyncio.to_thread(shutil.rmtree, session_dir, True)
             raise
+        finally:
+            if not lock_transferred:
+                lock.release()
         self._sessions[session_id] = session
         self._log_ready(session)
         return session
+
+    async def _persist_outcome(
+        self,
+        track_id: str,
+        quality: str,
+        outcome: DownloadOutcome,
+        session_dir: Path,
+        *,
+        metadata_task: asyncio.Task[TrackOut | None] | None = None,
+    ) -> tuple[StoredEntry, Path | None]:
+        entry = StoredEntry(
+            file_path=outcome.file_path,
+            provider=outcome.provider,
+            audio_format=outcome.audio_format,
+            duration_ms=outcome.duration_ms,
+            size_bytes=outcome.size_bytes,
+        )
+        session_directory: Path | None = session_dir
+        if self.cache is not None and _is_lossless(outcome.audio_format):
+            try:
+                stored = await asyncio.to_thread(
+                    self.cache.put,
+                    track_id,
+                    quality,
+                    outcome.file_path,
+                    provider=outcome.provider,
+                    audio_format=outcome.audio_format,
+                    duration_ms=outcome.duration_ms,
+                    size_bytes=outcome.size_bytes,
+                )
+            except Exception as exc:  # noqa: BLE001 - cache must not break playback
+                LOGGER.warning("Could not store completed track in cache: %s", exc)
+            else:
+                entry = stored
+                session_directory = None
+                await asyncio.to_thread(shutil.rmtree, session_dir, True)
+        elif self.archive is not None and _is_lossless(outcome.audio_format):
+            try:
+                track_info = (
+                    await metadata_task
+                    if metadata_task is not None
+                    else await self._archive_track_info(track_id)
+                )
+                stored = await asyncio.to_thread(
+                    self.archive.put,
+                    track_id,
+                    quality,
+                    outcome.file_path,
+                    provider=outcome.provider,
+                    audio_format=outcome.audio_format,
+                    duration_ms=outcome.duration_ms,
+                    size_bytes=outcome.size_bytes,
+                    track=track_info,
+                )
+            except Exception as exc:  # noqa: BLE001 - archive must not break playback
+                LOGGER.warning(
+                    "Could not store completed track in archive: %s", exc
+                )
+            else:
+                entry = stored
+                session_directory = None
+                await asyncio.to_thread(shutil.rmtree, session_dir, True)
+        elif self.archive is not None or self.cache is not None:
+            LOGGER.info(
+                "Not persisting track %s: codec %s is not lossless",
+                track_id,
+                outcome.audio_format.codec,
+            )
+        return entry, session_directory
+
+    async def _wait_for_partial(
+        self,
+        session_dir: Path,
+        download_task: asyncio.Task[DownloadOutcome],
+    ) -> tuple[Path, AudioFormatOut, int] | None:
+        while not download_task.done():
+            partial = find_partial_flac_file(session_dir)
+            if partial is not None:
+                try:
+                    audio_format, duration_ms = await self.engine.probe_prefix(partial)
+                except Exception:  # noqa: BLE001 - more bytes may make it probeable
+                    pass
+                else:
+                    if (
+                        not download_task.done()
+                        and partial.exists()
+                        and audio_format.codec.lower() == "flac"
+                        and duration_ms > 0
+                    ):
+                        return partial, audio_format, duration_ms
+            if download_task.done():
+                break
+            await asyncio.wait(
+                {download_task}, timeout=_PROGRESSIVE_POLL_SECONDS
+            )
+        return None
+
+    async def _finish_progressive(
+        self,
+        session: Session,
+        download_task: asyncio.Task[DownloadOutcome],
+        metadata_task: asyncio.Task[TrackOut | None] | None,
+        quality: str,
+        session_dir: Path,
+        lock: asyncio.Lock,
+    ) -> None:
+        try:
+            outcome = await download_task
+            session.download_done.set()
+            entry, session_directory = await self._persist_outcome(
+                session.track_id,
+                quality,
+                outcome,
+                session_dir,
+                metadata_task=metadata_task,
+            )
+            now = self._clock()
+            session.file_path = entry.file_path
+            session.directory = session_directory
+            session.provider = entry.provider
+            session.audio_format = entry.audio_format
+            session.duration_ms = entry.duration_ms
+            session.size_bytes = entry.size_bytes
+            session.complete = True
+            session.expires_at = max(
+                session.expires_at, now + self.settings.session_ttl_seconds
+            )
+            LOGGER.info(
+                "Session %s completed after progressive stream: track=%s "
+                "provider=%s codec=%s duration_ms=%d size=%d",
+                session.session_id,
+                session.track_id,
+                session.provider,
+                session.audio_format.codec,
+                session.duration_ms,
+                session.size_bytes,
+            )
+        except asyncio.CancelledError:
+            session.error_code = DownloadFailedError.code
+            session.error_status = DownloadFailedError.status_code
+            session.error_message = "Download cancelled"
+            raise
+        except Exception as exc:  # noqa: BLE001 - report failure on open HTTP streams
+            if isinstance(exc, SpotiflacdError):
+                session.error_code = exc.code
+                session.error_status = exc.status_code
+                session.error_message = exc.message
+            else:
+                session.error_code = DownloadFailedError.code
+                session.error_status = DownloadFailedError.status_code
+                session.error_message = str(exc).strip() or type(exc).__name__
+            LOGGER.warning(
+                "Progressive download failed for track %s: %s",
+                session.track_id,
+                session.error_message,
+            )
+        finally:
+            session.download_done.set()
+            if download_task is not None and not download_task.done():
+                download_task.cancel()
+                with suppress(asyncio.CancelledError, Exception):
+                    await download_task
+            if metadata_task is not None:
+                if not metadata_task.done():
+                    metadata_task.cancel()
+                with suppress(asyncio.CancelledError, Exception):
+                    await metadata_task
+            session.finished.set()
+            lock.release()
 
     async def _archive_track_info(self, track_id: str) -> TrackOut | None:
         if self.metadata is None:
@@ -282,8 +495,9 @@ class SessionManager:
         *,
         directory: Path | None,
         cached: bool,
+        created_at: float | None = None,
     ) -> Session:
-        now = self._clock()
+        now = self._clock() if created_at is None else created_at
         return Session(
             session_id=session_id,
             track_id=track_id,
@@ -383,6 +597,13 @@ class SessionManager:
                 "Playback session is still serving an active stream"
             )
         self._sessions.pop(session_id, None)
+        if session.task is not None and not session.task.done():
+            if session.download_task is not None and not session.download_task.done():
+                session.download_task.cancel()
+            if session.metadata_task is not None and not session.metadata_task.done():
+                session.metadata_task.cancel()
+            with suppress(asyncio.CancelledError):
+                await session.task
         self._semaphore.release()
         if session.directory is not None:
             await asyncio.to_thread(shutil.rmtree, session.directory, True)

@@ -13,14 +13,14 @@ python scripts/validate_release.py
 Result:
 
 ```text
-Release validation passed: version 0.4.0, tag not set
+Release validation passed: version 0.5.0, tag not set
 ```
 
 The validator checks `repository.yaml`, the add-on `config.yaml` required
 fields, the GHCR image name, slug, architectures, port mapping, option/schema
 parity, package version, changelog section, optional release tag match, and
-the Compose defaults (environment config source, archive mode, host bind
-mount, and no named `/data` volume).
+the Compose defaults (environment config source, archive mode, progressive
+streaming off, host bind mount, and no named `/data` volume).
 
 ## Automated Docker suite
 
@@ -34,17 +34,18 @@ Result:
 
 ```text
 ==> Validate add-on and release metadata
-Release validation passed: version 0.4.0, tag not set
+Release validation passed: version 0.5.0, tag not set
 ==> Clean previous test containers
 ==> Build test images
 ==> Start mock registry and sidecars
 ==> Sidecar unit tests
-Ran 66 tests in 0.518s
+Ran 82 tests in 1.316s
 OK
 ==> Entrypoint root-only options test
 Entrypoint read root-only options and started successfully.
 ==> Sidecar end-to-end tests
-Ran 6 tests in 1.065s
+BENCHMARK slow-download buffered_post=1.704s buffered_first_byte=1.705s progressive_post=0.454s progressive_first_byte=0.463s
+Ran 7 tests in 4.518s
 OK
 ==> Stop and remove test containers
 All test suites passed.
@@ -68,6 +69,27 @@ reuse, quality-specific cache keys, corrupt-cache recovery, TTL and
 least-recently-used size eviction, archive paths and SQLite index, archive
 quarantine and recovery, real Mornye extension installation, real download,
 `ffprobe`, `ffmpeg -ss` seeking, and HTTP ranges.
+
+## Progressive streaming (0.5.0)
+
+Opt-in progressive streaming is disabled by default. Tests verify:
+
+- with the option off, slow downloads keep the unchanged buffered flow;
+- a growing `audio.flac.part` is probed from a stable prefix snapshot and the
+  session is returned before the download completes;
+- M4A partials, segmented parts, and failed prefix probes fall back to the
+  buffered path;
+- cache and archive persistence still runs after completion, and an already
+  open file handle keeps reading after the archive move;
+- HTTP `GET`/`Range: bytes=0-...` streams before completion without
+  `Content-Length`; non-zero `Range`, suffix ranges, and `HEAD` wait for the
+  complete file and then use normal seekable responses;
+- errors after progressive startup return `download_failed`, delete/close
+  cancel background downloads, release slots/locks, and remove temp folders;
+- concurrent requests for the same track reuse one download, and a downloading
+  session does not expire;
+- a throttled real Mornye download on a fresh buffered container and a fresh
+  progressive container measures time to first byte in the end-to-end test.
 
 ## Archive storage mode (0.4.0)
 
