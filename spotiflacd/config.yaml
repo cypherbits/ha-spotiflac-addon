@@ -1,5 +1,5 @@
 name: "SpotiFLACd"
-version: "0.2.0"
+version: "0.2.1"
 slug: "spotiflacd"
 description: >-
   SpotiFLAC/Mornye playback sidecar that resolves metadata, downloads tracks,
@@ -25,6 +25,7 @@ options:
   max_wait_seconds: 30
   download_timeout_seconds: 300
   cleanup_interval_seconds: 60
+  log_level: "warning"
   sync_extensions: true
   lossless_quality: "LOSSLESS"
   hi_res_quality: "HI_RES_LOSSLESS"
@@ -40,6 +41,7 @@ schema:
   max_wait_seconds: int(0,)
   download_timeout_seconds: int(1,)
   cleanup_interval_seconds: int(1,)
+  log_level: list(debug|info|warning|error)
   sync_extensions: bool
   lossless_quality: str
   hi_res_quality: str

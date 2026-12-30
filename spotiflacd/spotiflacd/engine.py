@@ -222,7 +222,7 @@ class MornyeEngine:
             sync_extensions=False,
             max_concurrent_downloads=1,
             track_max_retries=0,
-            log_level=logging.WARNING,
+            log_level=self.settings.mornye_log_level,
         )
         async with client:
             failed = await client.download_track(spotify_url)
@@ -230,7 +230,7 @@ class MornyeEngine:
             titles = ", ".join(str(getattr(item, "title", "track")) for item in failed)
             raise DownloadFailedError(
                 f"Mornye could not download {titles}; "
-                "the provider rejected the track, needed verification, or failed"
+                "see the sidecar log for the provider error"
             )
         path = _find_audio_file(dest_dir)
         if path is None:

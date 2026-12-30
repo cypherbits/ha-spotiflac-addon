@@ -13,7 +13,7 @@ python scripts/validate_release.py
 Result:
 
 ```text
-Release validation passed: version 0.2.0, tag not set
+Release validation passed: version 0.2.1, tag not set
 ```
 
 The validator checks `repository.yaml`, the add-on `config.yaml` required
@@ -32,17 +32,17 @@ Result:
 
 ```text
 ==> Validate add-on and release metadata
-Release validation passed: version 0.2.0, tag not set
+Release validation passed: version 0.2.1, tag not set
 ==> Clean previous test containers
 ==> Build test images
 ==> Start mock registry and sidecar
 ==> Sidecar unit tests
-Ran 15 tests in 0.100s
+Ran 17 tests in 0.102s
 OK
 ==> Entrypoint root-only options test
 Entrypoint read root-only options and started successfully.
 ==> Sidecar end-to-end tests
-Ran 5 tests in 1.402s
+Ran 5 tests in 1.403s
 OK
 ==> Stop and remove test containers
 All test suites passed.
@@ -58,9 +58,17 @@ The container under test uses the shared entrypoint and a mounted
 `/data/options.json`, matching the Home Assistant add-on path. The tests cover
 authentication, metadata endpoints, Range/HEAD, capacity, expiry, cancellation
 cleanup, stale-directory cleanup, ffprobe normalization, option mapping,
-environment mode, token validation, root-only options handling, real Mornye
-extension installation, real download, `ffprobe`, `ffmpeg -ss` seeking, and
-HTTP ranges.
+environment mode, token validation, log level parsing and validation,
+root-only options handling, real Mornye extension installation, real download,
+`ffprobe`, `ffmpeg -ss` seeking, and HTTP ranges.
+
+## Log level configuration
+
+The add-on option `log_level` and environment variable
+`SPOTIFLACD_MORNYE_LOG_LEVEL` accept `debug`, `info`, `warning`, or `error`.
+`warning` is the default. Unit tests verify the default, every supported
+level, case-insensitive parsing, invalid value rejection, and the mapping from
+Home Assistant options to the environment.
 
 ## Home Assistant root-only options regression
 
@@ -75,20 +83,7 @@ The `entrypoint-test` service creates `/data/options.json` with
 
 ## Generic Docker smoke test
 
-The same image was built and started through `compose.yaml` with environment
-configuration on host port `18765` and extension sync disabled:
-
-```text
-health: {"status":"ok","service":"spotiflacd","version":"0.2.0"}
-info: {'service': 'spotiflacd', 'mornye_version': '2.4.7', 'metadata_ready': True}
-```
-
-The generic Compose stack was stopped and its volume removed after the smoke
-test.
-
-## Release image
-
-The `v0.2.0` tag triggers the release workflow, which builds and pushes
-`linux/amd64` and `linux/arm64` images to
-`ghcr.io/cypherbits/ha-spotiflac-addon`. The base Mornye image manifest was
-verified to contain both `linux/amd64` and `linux/arm64`.
+The same image is built and started through `compose.yaml` with environment
+configuration. The Mornye runtime version is verified through `/v1/info` as
+`2.4.7`; the release workflow builds and pushes the same image for
+`linux/amd64` and `linux/arm64` to `ghcr.io/cypherbits/ha-spotiflac-addon`.

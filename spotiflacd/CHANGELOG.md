@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.2.1
+
+- Add a configurable Mornye/provider log level (`debug`, `info`, `warning`,
+  or `error`; `warning` by default) in the Home Assistant add-on and generic
+  Docker environment.
+- Clarify the sidecar download failure message so it points to the provider
+  error in the sidecar log.
+
 ## 0.2.0
 
 - Update Mornye-Python from 2.3.7 to 2.4.7 using the pinned official image

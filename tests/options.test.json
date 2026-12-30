@@ -6,6 +6,7 @@
   "max_wait_seconds": 0,
   "download_timeout_seconds": 300,
   "cleanup_interval_seconds": 60,
+  "log_level": "warning",
   "sync_extensions": true,
   "lossless_quality": "LOSSLESS",
   "hi_res_quality": "HI_RES_LOSSLESS",

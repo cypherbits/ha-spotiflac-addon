@@ -75,6 +75,7 @@ expose this port directly to the internet.
 | `max_wait_seconds` | `30` | Wait for a free session slot before returning `503` |
 | `download_timeout_seconds` | `300` | Per-track Mornye download timeout |
 | `cleanup_interval_seconds` | `60` | Expired-session cleanup interval |
+| `log_level` | `warning` | Mornye/provider log detail: `debug`, `info`, `warning`, or `error` |
 | `sync_extensions` | `true` | Install/update extensions from the registry at startup |
 | `lossless_quality` | `LOSSLESS` | Mornye tier for the provider's lossless setting |
 | `hi_res_quality` | `HI_RES_LOSSLESS` | Mornye tier for the provider's Hi-Res setting |
@@ -94,10 +95,10 @@ The generic image is published at:
 
 ```text
 ghcr.io/cypherbits/ha-spotiflac-addon:latest
-ghcr.io/cypherbits/ha-spotiflac-addon:0.2.0
+ghcr.io/cypherbits/ha-spotiflac-addon:0.2.1
 ```
 
-Use a pinned version such as `0.2.0` in production.
+Use a pinned version such as `0.2.1` in production.
 
 ### Docker Compose
 
@@ -138,6 +139,7 @@ Then deploy. No build step or local source is required.
 | `SPOTIFLACD_MAX_WAIT_SECONDS` | `30` | Wait for a session slot |
 | `SPOTIFLACD_DOWNLOAD_TIMEOUT_SECONDS` | `300` | Per-track download timeout |
 | `SPOTIFLACD_CLEANUP_INTERVAL_SECONDS` | `60` | Cleanup interval |
+| `SPOTIFLACD_MORNYE_LOG_LEVEL` | `warning` | Mornye/provider log detail: `debug`, `info`, `warning`, or `error` |
 | `SPOTIFLACD_SYNC_EXTENSIONS` | `true` | Sync registry extensions at startup |
 | `SPOTIFLACD_LOSSLESS_QUALITY` | `LOSSLESS` | Lossless quality tier |
 | `SPOTIFLACD_HI_RES_QUALITY` | `HI_RES_LOSSLESS` | Hi-Res quality tier |
@@ -199,9 +201,9 @@ The suite:
 - validates add-on metadata and version consistency;
 - builds the real container image and starts it with a Home Assistant-style
   `/data/options.json`;
-- runs 15 unit tests covering auth, metadata routes, Range/HEAD parsing,
-  session capacity, expiry, cancellation cleanup, ffprobe normalization, and
-  the shared entrypoint;
+- runs 17 unit tests covering auth, metadata routes, Range/HEAD parsing,
+  session capacity, expiry, cancellation cleanup, ffprobe normalization, log
+  level parsing, and the shared entrypoint;
 - verifies that the entrypoint starts with a root-only, mode `0600`
   `/data/options.json`, matching Home Assistant;
 - runs 5 end-to-end tests against a real Mornye runtime, mock registry, real

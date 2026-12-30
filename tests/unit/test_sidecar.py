@@ -3,9 +3,12 @@
 from __future__ import annotations
 
 import asyncio
+import logging
+import os
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 import httpx
 from mornye.core.models import TrackMetadata
@@ -427,6 +430,28 @@ class SessionManagerTestCase(unittest.IsolatedAsyncioTestCase):
         (stale / "audio.flac").write_bytes(b"stale")
         await manager.prepare_storage()
         self.assertFalse(stale.exists())
+
+
+class LogLevelSettingsTests(unittest.TestCase):
+    """Tests for Mornye log level parsing."""
+
+    def _settings(self, value: str | None = None) -> Settings:
+        env = {"SPOTIFLACD_TOKEN": "test-token"}
+        if value is not None:
+            env["SPOTIFLACD_MORNYE_LOG_LEVEL"] = value
+        with patch.dict(os.environ, env, clear=True):
+            return Settings.from_env()
+
+    def test_default_and_supported_levels(self) -> None:
+        self.assertEqual(self._settings().mornye_log_level, logging.WARNING)
+        self.assertEqual(self._settings("debug").mornye_log_level, logging.DEBUG)
+        self.assertEqual(self._settings("INFO").mornye_log_level, logging.INFO)
+        self.assertEqual(self._settings("warning").mornye_log_level, logging.WARNING)
+        self.assertEqual(self._settings("error").mornye_log_level, logging.ERROR)
+
+    def test_invalid_level_is_rejected(self) -> None:
+        with self.assertRaises(ValueError):
+            self._settings("verbose")
 
 
 class PureHelperTests(unittest.TestCase):

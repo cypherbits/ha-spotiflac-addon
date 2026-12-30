@@ -17,6 +17,7 @@ OPTION_ENV_MAP = {
     "max_wait_seconds": "SPOTIFLACD_MAX_WAIT_SECONDS",
     "download_timeout_seconds": "SPOTIFLACD_DOWNLOAD_TIMEOUT_SECONDS",
     "cleanup_interval_seconds": "SPOTIFLACD_CLEANUP_INTERVAL_SECONDS",
+    "log_level": "SPOTIFLACD_MORNYE_LOG_LEVEL",
     "sync_extensions": "SPOTIFLACD_SYNC_EXTENSIONS",
     "lossless_quality": "SPOTIFLACD_LOSSLESS_QUALITY",
     "hi_res_quality": "SPOTIFLACD_HI_RES_QUALITY",

@@ -2,9 +2,17 @@
 
 from __future__ import annotations
 
+import logging
 import os
 from dataclasses import dataclass
 from pathlib import Path
+
+LOG_LEVELS = {
+    "debug": logging.DEBUG,
+    "info": logging.INFO,
+    "warning": logging.WARNING,
+    "error": logging.ERROR,
+}
 
 DEFAULT_SERVICES = (
     "ext:qobuz-web",
@@ -33,6 +41,15 @@ def _env_int(name: str, default: int, minimum: int = 1) -> int:
     return value
 
 
+def _env_log_level(name: str, default: str = "warning") -> int:
+    raw = os.getenv(name)
+    value = (raw if raw and raw.strip() else default).strip().lower()
+    if value not in LOG_LEVELS:
+        allowed = ", ".join(LOG_LEVELS)
+        raise ValueError(f"{name} must be one of: {allowed}")
+    return LOG_LEVELS[value]
+
+
 def _env_services() -> tuple[str, ...]:
     raw = os.getenv("SPOTIFLACD_SERVICES")
     if raw is None:
@@ -58,6 +75,7 @@ class Settings:
     sync_extensions: bool
     cleanup_interval_seconds: int
     public_url: str | None = None
+    mornye_log_level: int = logging.WARNING
 
     @classmethod
     def from_env(cls) -> Settings:
@@ -86,6 +104,7 @@ class Settings:
                 "SPOTIFLACD_CLEANUP_INTERVAL_SECONDS", 60, 1
             ),
             public_url=public_url,
+            mornye_log_level=_env_log_level("SPOTIFLACD_MORNYE_LOG_LEVEL"),
         )
 
     def quality_for(self, requested: str | None) -> str:

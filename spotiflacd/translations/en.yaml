@@ -23,6 +23,11 @@ configuration:
   cleanup_interval_seconds:
     name: Cleanup interval
     description: How often expired sessions are removed, in seconds.
+  log_level:
+    name: Log level
+    description: >-
+      Mornye and provider log detail. Keep warning for normal use; use info or
+      debug only while diagnosing a download problem.
   sync_extensions:
     name: Sync extensions at startup
     description: Install or update extensions from the configured registry at startup.
