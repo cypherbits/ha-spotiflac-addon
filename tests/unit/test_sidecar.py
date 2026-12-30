@@ -453,6 +453,20 @@ class LogLevelSettingsTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             self._settings("verbose")
 
+    def test_default_service_order_puts_deezer_before_apple(self) -> None:
+        settings = self._settings()
+        self.assertEqual(
+            settings.services,
+            (
+                "ext:qobuz-web",
+                "ext:tidal-web",
+                "ext:deezer",
+                "ext:amazon",
+                "ext:apple-music",
+                "ext:beatport",
+            ),
+        )
+
 
 class PureHelperTests(unittest.TestCase):
     """Tests for identifier parsing and probe normalization."""

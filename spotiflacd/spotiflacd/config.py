@@ -17,9 +17,9 @@ LOG_LEVELS = {
 DEFAULT_SERVICES = (
     "ext:qobuz-web",
     "ext:tidal-web",
+    "ext:deezer",
     "ext:amazon",
     "ext:apple-music",
-    "ext:deezer",
     "ext:beatport",
 )
 

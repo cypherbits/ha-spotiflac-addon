@@ -72,6 +72,18 @@ class _Services:
         self.sessions = sessions
 
 
+def _configure_sidecar_logging() -> None:
+    """Show concise sidecar lifecycle logs at INFO regardless of Mornye verbosity."""
+    logger = logging.getLogger("spotiflacd")
+    logger.setLevel(logging.INFO)
+    if not any(getattr(handler, "_spotiflacd_handler", False) for handler in logger.handlers):
+        handler = logging.StreamHandler()
+        handler.setFormatter(logging.Formatter("%(levelname)s:     %(message)s"))
+        setattr(handler, "_spotiflacd_handler", True)
+        logger.addHandler(handler)
+    logger.propagate = False
+
+
 def _services(request: Request) -> _Services:
     return request.app.state.services
 
@@ -109,6 +121,7 @@ def create_app(
     metadata: MetadataService | None = None,
 ) -> FastAPI:
     """Build the sidecar application; uvicorn loads this as a factory."""
+    _configure_sidecar_logging()
     resolved_settings = settings or Settings.from_env()
 
     @asynccontextmanager

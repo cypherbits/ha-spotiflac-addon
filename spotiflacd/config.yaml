@@ -1,5 +1,5 @@
 name: "SpotiFLACd"
-version: "0.2.2"
+version: "0.2.3"
 slug: "spotiflacd"
 description: >-
   SpotiFLAC/Mornye playback sidecar that resolves metadata, downloads tracks,
@@ -19,7 +19,7 @@ ports_description:
   8765/tcp: "SpotiFLACd HTTP API for the Music Assistant provider"
 options:
   token: ""
-  services: "ext:qobuz-web,ext:tidal-web,ext:amazon,ext:apple-music,ext:deezer,ext:beatport"
+  services: "ext:qobuz-web,ext:tidal-web,ext:deezer,ext:amazon,ext:apple-music,ext:beatport"
   session_ttl_seconds: 900
   max_sessions: 2
   max_wait_seconds: 30

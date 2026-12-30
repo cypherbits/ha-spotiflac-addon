@@ -13,7 +13,7 @@ python scripts/validate_release.py
 Result:
 
 ```text
-Release validation passed: version 0.2.2, tag not set
+Release validation passed: version 0.2.3, tag not set
 ```
 
 The validator checks `repository.yaml`, the add-on `config.yaml` required
@@ -32,17 +32,17 @@ Result:
 
 ```text
 ==> Validate add-on and release metadata
-Release validation passed: version 0.2.2, tag not set
+Release validation passed: version 0.2.3, tag not set
 ==> Clean previous test containers
 ==> Build test images
 ==> Start mock registry and sidecar
 ==> Sidecar unit tests
-Ran 21 tests in 0.109s
+Ran 22 tests in 0.126s
 OK
 ==> Entrypoint root-only options test
 Entrypoint read root-only options and started successfully.
 ==> Sidecar end-to-end tests
-Ran 5 tests in 1.418s
+Ran 5 tests in 1.437s
 OK
 ==> Stop and remove test containers
 All test suites passed.
@@ -62,6 +62,14 @@ environment mode, token validation, log level parsing and validation,
 root-only options handling, browser solver patch idempotency, real Mornye
 extension installation, real download, `ffprobe`, `ffmpeg -ss` seeking, and
 HTTP ranges.
+
+## Service order and session logging
+
+Version `0.2.3` moves Deezer ahead of Amazon and Apple Music in the default
+service order, so a long Apple failure does not delay a working fallback.
+Sidecar lifecycle logs are emitted at INFO independently of Mornye verbosity
+and show the provider, codec, duration, and size when a session becomes ready
+and when it closes. The unit suite verifies the new default order.
 
 ## Browser WebGL compatibility patch
 

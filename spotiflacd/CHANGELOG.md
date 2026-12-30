@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.2.3
+
+- Reorder the default Mornye services so Deezer is tried before Amazon and
+  Apple Music, avoiding a long Apple failure before a working fallback.
+- Make concise sidecar session lifecycle logs visible at INFO, including
+  provider, codec, duration, and size, without increasing Mornye verbosity.
+
 ## 0.2.2
 
 - Enable software WebGL (`--enable-unsafe-swiftshader`) for Mornye's

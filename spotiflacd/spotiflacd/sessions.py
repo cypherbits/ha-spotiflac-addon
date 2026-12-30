@@ -125,11 +125,12 @@ class SessionManager:
         )
         self._sessions[session_id] = session
         LOGGER.info(
-            "Session %s ready: track=%s provider=%s codec=%s size=%d",
+            "Session %s ready: track=%s provider=%s codec=%s duration_ms=%d size=%d",
             session_id,
             cleaned,
             session.provider,
             session.audio_format.codec,
+            session.duration_ms,
             session.size_bytes,
         )
         return session

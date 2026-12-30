@@ -69,7 +69,7 @@ expose this port directly to the internet.
 | Option | Default | Purpose |
 |---|---|---|
 | `token` | required | Bearer token shared with the Music Assistant provider |
-| `services` | `ext:qobuz-web,ext:tidal-web,ext:amazon,ext:apple-music,ext:deezer,ext:beatport` | Mornye services in priority order |
+| `services` | `ext:qobuz-web,ext:tidal-web,ext:deezer,ext:amazon,ext:apple-music,ext:beatport` | Mornye services in priority order |
 | `session_ttl_seconds` | `900` | Idle playback session lifetime |
 | `max_sessions` | `2` | Maximum prepared or active sessions |
 | `max_wait_seconds` | `30` | Wait for a free session slot before returning `503` |
@@ -95,10 +95,10 @@ The generic image is published at:
 
 ```text
 ghcr.io/cypherbits/ha-spotiflac-addon:latest
-ghcr.io/cypherbits/ha-spotiflac-addon:0.2.2
+ghcr.io/cypherbits/ha-spotiflac-addon:0.2.3
 ```
 
-Use a pinned version such as `0.2.2` in production.
+Use a pinned version such as `0.2.3` in production.
 
 ### Docker Compose
 
@@ -133,7 +133,7 @@ Then deploy. No build step or local source is required.
 | `SPOTIFLACD_TOKEN` | required | Bearer token shared with the Music Assistant provider |
 | `SPOTIFLACD_HOST_PORT` | `8765` | Host port mapped to container port `8765` by the example Compose file |
 | `SPOTIFLACD_IMAGE_TAG` | `latest` | Image tag used by the example Compose file |
-| `SPOTIFLACD_SERVICES` | `ext:qobuz-web,ext:tidal-web,ext:amazon,ext:apple-music,ext:deezer,ext:beatport` | Mornye services in priority order |
+| `SPOTIFLACD_SERVICES` | `ext:qobuz-web,ext:tidal-web,ext:deezer,ext:amazon,ext:apple-music,ext:beatport` | Mornye services in priority order |
 | `SPOTIFLACD_SESSION_TTL_SECONDS` | `900` | Idle session lifetime |
 | `SPOTIFLACD_MAX_SESSIONS` | `2` | Maximum concurrent sessions |
 | `SPOTIFLACD_MAX_WAIT_SECONDS` | `30` | Wait for a session slot |
