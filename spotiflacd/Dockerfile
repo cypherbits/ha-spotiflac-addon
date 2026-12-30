@@ -1,6 +1,6 @@
 # Optional local build for the Home Assistant add-on folder.
 # The add-on normally pulls the prebuilt multi-architecture image from GHCR.
-FROM ghcr.io/mornyeapp/mornye-python@sha256:f1f479b6d128c3497b79636ea2fbea9c5f45f62e40c3b1202e83b8ca0a9e8bfa
+FROM ghcr.io/mornyeapp/mornye-python:2.4.7@sha256:da3c3d0975bdd59f3bf69dd787e7dc310111527b4a1a2c38be164345970f515b
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \

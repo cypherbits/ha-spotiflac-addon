@@ -8,7 +8,7 @@ The same repository and the same multi-architecture image provide:
 - a **generic Docker image** for Docker Compose, Portainer, or any container
   manager.
 
-The sidecar runs Mornye 2.3.7 with Python, Node.js, FFmpeg, and Chromium from
+The sidecar runs Mornye 2.4.7 with Python, Node.js, FFmpeg, and Chromium from
 the pinned official Mornye image. It resolves Spotify metadata, downloads a
 track with configured Mornye extensions, probes the audio with `ffprobe`, and
 serves a temporary seekable HTTP stream to Music Assistant.
@@ -94,10 +94,10 @@ The generic image is published at:
 
 ```text
 ghcr.io/cypherbits/ha-spotiflac-addon:latest
-ghcr.io/cypherbits/ha-spotiflac-addon:0.1.1
+ghcr.io/cypherbits/ha-spotiflac-addon:0.2.0
 ```
 
-Use a pinned version such as `0.1.1` in production.
+Use a pinned version such as `0.2.0` in production.
 
 ### Docker Compose
 
@@ -182,6 +182,10 @@ Each release is tagged as `vMAJOR.MINOR.PATCH`. The release workflow:
 
 `spotiflacd/config.yaml` is the version source of truth for Home Assistant.
 The Supervisor pulls the image tag matching its `version`.
+
+Dependabot checks GitHub Actions and the Docker base image references weekly
+and opens pull requests for updates. The Mornye image is pinned by tag and
+digest so an update is explicit and testable before release.
 
 ## Tests
 
