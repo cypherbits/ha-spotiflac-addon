@@ -6,6 +6,7 @@ import json
 import os
 import sys
 from pathlib import Path
+from urllib.parse import urlparse
 
 DEFAULT_OPTIONS_FILE = Path("/data/options.json")
 
@@ -71,6 +72,7 @@ def main() -> int:
     options_path = Path(
         os.getenv("SPOTIFLACD_OPTIONS_FILE", str(DEFAULT_OPTIONS_FILE))
     )
+    using_addon_options = options_path.is_file()
     apply_options(load_options(options_path), os.environ)
 
     token = os.getenv("SPOTIFLACD_TOKEN", "").strip()
@@ -82,6 +84,23 @@ def main() -> int:
         )
         return 1
 
+    public_url = os.getenv("SPOTIFLACD_PUBLIC_URL", "").strip()
+    if using_addon_options and not public_url:
+        print(
+            "public_url is required in the add-on options. Use the LAN URL "
+            "of Home Assistant, for example http://192.168.1.100:8765.",
+            file=sys.stderr,
+        )
+        return 1
+    if public_url:
+        parsed = urlparse(public_url)
+        if parsed.scheme not in {"http", "https"} or not parsed.netloc:
+            print(
+                "SPOTIFLACD_PUBLIC_URL/public_url must be an http(s) URL.",
+                file=sys.stderr,
+            )
+            return 1
+
     host = os.getenv("SPOTIFLACD_HOST", "0.0.0.0").strip() or "0.0.0.0"
     try:
         port = int(os.getenv("SPOTIFLACD_PORT", "8765"))
@@ -92,7 +111,7 @@ def main() -> int:
         print("SPOTIFLACD_PORT must be between 1 and 65535", file=sys.stderr)
         return 1
 
-    mode = "Home Assistant options" if options_path.is_file() else "environment"
+    mode = "Home Assistant options" if using_addon_options else "environment"
     print(f"Starting spotiflacd on {host}:{port} using {mode}", flush=True)
     argv = [
         sys.executable,

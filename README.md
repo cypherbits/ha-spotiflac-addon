@@ -47,16 +47,23 @@ The add-on pulls the prebuilt multi-architecture image from GHCR and supports
    ```
 
 4. Reload the add-on store, find **SpotiFLACd**, and install it.
-5. Open the add-on **Configuration** tab and set at least **Sidecar token**.
-   Use a long random value, for example:
+5. Open the add-on **Configuration** tab and set **Sidecar token** and
+   **Public URL**. Use a long random token, for example:
 
    ```text
    openssl rand -hex 32
    ```
 
+   Set **Public URL** to the Home Assistant LAN address, for example:
+
+   ```text
+   http://192.168.1.100:8765
+   ```
+
+   Do not use `localhost`: Music Assistant's FFmpeg must reach this URL.
 6. Start the add-on.
 7. In Music Assistant add the **SpotiFLAC** music source with:
-   - **Sidecar URL:** `http://<Home-Assistant-IP>:8765`
+   - **Sidecar URL:** the same LAN URL, for example `http://192.168.1.100:8765`
    - **Sidecar token:** the same token
    - **Playback quality:** `Lossless` or `Hi-Res lossless`
 
@@ -69,6 +76,7 @@ expose this port directly to the internet.
 | Option | Default | Purpose |
 |---|---|---|
 | `token` | required | Bearer token shared with the Music Assistant provider |
+| `public_url` | required | Reachable LAN base URL for audio streams, for example `http://192.168.1.100:8765`; do not use `localhost` |
 | `services` | `ext:qobuz-web,ext:tidal-web,ext:deezer,ext:amazon,ext:apple-music,ext:beatport` | Mornye services in priority order |
 | `session_ttl_seconds` | `900` | Idle playback session lifetime |
 | `max_sessions` | `2` | Maximum prepared or active sessions |
@@ -79,7 +87,6 @@ expose this port directly to the internet.
 | `sync_extensions` | `true` | Install/update extensions from the registry at startup |
 | `lossless_quality` | `LOSSLESS` | Mornye tier for the provider's lossless setting |
 | `hi_res_quality` | `HI_RES_LOSSLESS` | Mornye tier for the provider's Hi-Res setting |
-| `public_url` | empty | Optional externally reachable base URL for returned audio session URLs |
 | `registry` | official Mornye unified registry | Registry JSON URL(s), comma-separated |
 | `extension_update_interval` | `3600` | Registry recheck interval in seconds; `0` disables periodic checks |
 | `allow_private_network` | `false` | Allow extensions to reach LAN endpoints |
@@ -95,10 +102,10 @@ The generic image is published at:
 
 ```text
 ghcr.io/cypherbits/ha-spotiflac-addon:latest
-ghcr.io/cypherbits/ha-spotiflac-addon:0.2.3
+ghcr.io/cypherbits/ha-spotiflac-addon:0.2.4
 ```
 
-Use a pinned version such as `0.2.3` in production.
+Use a pinned version such as `0.2.4` in production.
 
 ### Docker Compose
 

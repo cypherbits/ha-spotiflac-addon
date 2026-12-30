@@ -105,11 +105,46 @@ class RunEntrypointTests(unittest.TestCase):
                 self.assertIn("127.0.0.1", argv)
                 self.assertIn("9876", argv)
 
+    def test_addon_options_require_public_url(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            options = Path(tmp) / "options.json"
+            options.write_text(json.dumps({"token": "secret"}), encoding="utf-8")
+            env = {"SPOTIFLACD_OPTIONS_FILE": str(options)}
+            with (
+                patch.dict(os.environ, env, clear=True),
+                patch("sys.stderr"),
+                patch.object(run.os, "execv") as execv,
+            ):
+                self.assertEqual(run.main(), 1)
+                execv.assert_not_called()
+
+    def test_public_url_must_be_http_or_https(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            options = Path(tmp) / "options.json"
+            options.write_text(
+                json.dumps({"token": "secret", "public_url": "192.168.1.100:8765"}),
+                encoding="utf-8",
+            )
+            env = {"SPOTIFLACD_OPTIONS_FILE": str(options)}
+            with (
+                patch.dict(os.environ, env, clear=True),
+                patch("sys.stderr"),
+                patch.object(run.os, "execv") as execv,
+            ):
+                self.assertEqual(run.main(), 1)
+                execv.assert_not_called()
+
     def test_main_uses_home_assistant_options_file(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             options = Path(tmp) / "options.json"
             options.write_text(
-                json.dumps({"token": "from-options", "max_sessions": 3}),
+                json.dumps(
+                    {
+                        "token": "from-options",
+                        "public_url": "http://192.168.1.100:8765",
+                        "max_sessions": 3,
+                    }
+                ),
                 encoding="utf-8",
             )
             env = {

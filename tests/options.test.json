@@ -10,7 +10,7 @@
   "sync_extensions": true,
   "lossless_quality": "LOSSLESS",
   "hi_res_quality": "HI_RES_LOSSLESS",
-  "public_url": "",
+  "public_url": "http://sidecar:8765",
   "registry": "http://mock-registry:8080/registry.json",
   "extension_update_interval": 0,
   "allow_private_network": true

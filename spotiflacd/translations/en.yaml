@@ -4,6 +4,12 @@ configuration:
     description: >-
       Bearer token shared with the Music Assistant SpotiFLAC provider. Use a
       long random value and enter the same token in the provider setup form.
+  public_url:
+    name: Public URL
+    description: >-
+      Required externally reachable base URL for audio streams, for example
+      http://192.168.1.100:8765. Use the LAN IP of Home Assistant, not localhost.
+      Enter the same URL as the Sidecar URL in the Music Assistant provider.
   services:
     name: Mornye services
     description: >-
@@ -37,11 +43,6 @@ configuration:
   hi_res_quality:
     name: Hi-Res quality tier
     description: Mornye quality tier requested by the provider's Hi-Res setting.
-  public_url:
-    name: Public URL
-    description: >-
-      Optional externally reachable base URL used in returned audio session
-      URLs. Leave empty to use the incoming request URL.
   registry:
     name: Extension registry
     description: Registry JSON URL(s), comma-separated.

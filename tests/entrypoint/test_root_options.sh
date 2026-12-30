@@ -5,6 +5,7 @@ mkdir -p /data
 cat > /data/options.json <<'EOF'
 {
   "token": "root-only-options-token",
+  "public_url": "http://192.168.1.100:8765",
   "sync_extensions": false
 }
 EOF

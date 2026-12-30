@@ -13,7 +13,7 @@ python scripts/validate_release.py
 Result:
 
 ```text
-Release validation passed: version 0.2.3, tag not set
+Release validation passed: version 0.2.4, tag not set
 ```
 
 The validator checks `repository.yaml`, the add-on `config.yaml` required
@@ -32,17 +32,17 @@ Result:
 
 ```text
 ==> Validate add-on and release metadata
-Release validation passed: version 0.2.3, tag not set
+Release validation passed: version 0.2.4, tag not set
 ==> Clean previous test containers
 ==> Build test images
 ==> Start mock registry and sidecar
 ==> Sidecar unit tests
-Ran 22 tests in 0.126s
+Ran 24 tests in 0.113s
 OK
 ==> Entrypoint root-only options test
 Entrypoint read root-only options and started successfully.
 ==> Sidecar end-to-end tests
-Ran 5 tests in 1.437s
+Ran 5 tests in 1.423s
 OK
 ==> Stop and remove test containers
 All test suites passed.
@@ -62,6 +62,17 @@ environment mode, token validation, log level parsing and validation,
 root-only options handling, browser solver patch idempotency, real Mornye
 extension installation, real download, `ffprobe`, `ffmpeg -ss` seeking, and
 HTTP ranges.
+
+## Required add-on Public URL
+
+Version `0.2.4` places `public_url` directly below the sidecar token in the
+add-on configuration and requires it when running from Home Assistant options.
+The value must be a non-empty `http://` or `https://` URL. Generic Docker
+deployments may still omit `SPOTIFLACD_PUBLIC_URL`.
+
+Unit tests verify that add-on options without `public_url` are rejected, that
+URLs without an `http(s)` scheme are rejected, and that generic environment
+mode still starts without `public_url`.
 
 ## Service order and session logging
 

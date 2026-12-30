@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.2.4
+
+- Require `public_url` in the Home Assistant add-on and place it directly
+  below the sidecar token. It must be a reachable HTTP(S) LAN URL; using
+  `localhost` is not supported for FFmpeg playback.
+- Keep `SPOTIFLACD_PUBLIC_URL` optional for generic Docker deployments.
+
 ## 0.2.3
 
 - Reorder the default Mornye services so Deezer is tried before Amazon and

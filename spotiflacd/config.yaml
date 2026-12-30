@@ -1,5 +1,5 @@
 name: "SpotiFLACd"
-version: "0.2.3"
+version: "0.2.4"
 slug: "spotiflacd"
 description: >-
   SpotiFLAC/Mornye playback sidecar that resolves metadata, downloads tracks,
@@ -19,6 +19,7 @@ ports_description:
   8765/tcp: "SpotiFLACd HTTP API for the Music Assistant provider"
 options:
   token: ""
+  public_url: ""
   services: "ext:qobuz-web,ext:tidal-web,ext:deezer,ext:amazon,ext:apple-music,ext:beatport"
   session_ttl_seconds: 900
   max_sessions: 2
@@ -29,12 +30,12 @@ options:
   sync_extensions: true
   lossless_quality: "LOSSLESS"
   hi_res_quality: "HI_RES_LOSSLESS"
-  public_url: ""
   registry: "https://raw.githubusercontent.com/mornyeapp/Mornye-Extension/main/registry-unified.json"
   extension_update_interval: 3600
   allow_private_network: false
 schema:
   token: password
+  public_url: str
   services: str
   session_ttl_seconds: int(10,)
   max_sessions: int(1,)
@@ -45,7 +46,6 @@ schema:
   sync_extensions: bool
   lossless_quality: str
   hi_res_quality: str
-  public_url: str?
   registry: str
   extension_update_interval: int(0,)
   allow_private_network: bool
