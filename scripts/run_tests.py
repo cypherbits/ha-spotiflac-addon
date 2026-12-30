@@ -35,6 +35,7 @@ def main() -> int:
             compose("Build test images", ["build"])
         compose("Start mock registry and sidecar", ["up", "-d", "mock-registry", "sidecar"])
         compose("Sidecar unit tests", ["run", "--rm", "--no-deps", "sidecar-unit"])
+        compose("Entrypoint root-only options test", ["run", "--rm", "--no-deps", "entrypoint-test"])
         compose("Sidecar end-to-end tests", ["run", "--rm", "--no-deps", "e2e"])
     finally:
         compose("Stop and remove test containers", ["down", "-v", "--remove-orphans"], check=False)

@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.1.1
+
+- Fix Home Assistant startup when `/data/options.json` is root-owned with
+  restricted permissions. The entrypoint now reads options while privileged
+  and passes a private copy to the unprivileged sidecar process.
+- Add a regression test for root-only add-on options.
+
 ## 0.1.0
 
 - Initial SpotiFLACd release.

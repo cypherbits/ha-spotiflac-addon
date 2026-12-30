@@ -8,6 +8,17 @@ TEMP_DIR="${SPOTIFLACD_TEMP_DIR:-/data/tmp}"
 
 mkdir -p "$DATA_DIR" "$TEMP_DIR"
 
+# Home Assistant writes /data/options.json as root with restricted permissions.
+# Read it while privileged, then hand a private copy to the unprivileged process.
+OPTIONS_SOURCE="${SPOTIFLACD_OPTIONS_FILE:-/data/options.json}"
+if [ -r "$OPTIONS_SOURCE" ]; then
+    OPTIONS_COPY="/tmp/spotiflacd-options.json"
+    cp "$OPTIONS_SOURCE" "$OPTIONS_COPY"
+    chown "$PUID:$PGID" "$OPTIONS_COPY"
+    chmod 0600 "$OPTIONS_COPY"
+    export SPOTIFLACD_OPTIONS_FILE="$OPTIONS_COPY"
+fi
+
 if [ "$(id -u)" = "0" ]; then
     chown -R "$PUID:$PGID" "$DATA_DIR" "$TEMP_DIR"
     exec setpriv --reuid="$PUID" --regid="$PGID" --clear-groups "$@"

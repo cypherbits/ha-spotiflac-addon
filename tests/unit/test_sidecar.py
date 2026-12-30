@@ -10,6 +10,7 @@ from pathlib import Path
 import httpx
 from mornye.core.models import TrackMetadata
 
+from spotiflacd import __version__
 from spotiflacd.config import Settings
 from spotiflacd.engine import MornyeEngine, normalize_probe
 from spotiflacd.errors import (
@@ -183,7 +184,7 @@ class SidecarTestCase(unittest.IsolatedAsyncioTestCase):
         allowed = await self.client.get("/v1/info", headers=self.auth)
         self.assertEqual(allowed.status_code, 200)
         body = allowed.json()
-        self.assertEqual(body["version"], "0.1.0")
+        self.assertEqual(body["version"], __version__)
         self.assertEqual(body["max_sessions"], 2)
 
     async def test_metadata_endpoints(self) -> None:

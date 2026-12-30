@@ -53,6 +53,14 @@ services:
       - ./spotiflacd/run.py:/opt/spotiflacd/run.py:ro
       - ./tests/unit:/opt/spotiflacd/tests:ro
 
+  entrypoint-test:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    entrypoint: ["/bin/sh", "/tests/entrypoint/test_root_options.sh"]
+    volumes:
+      - ./tests/entrypoint:/tests/entrypoint:ro
+
   e2e:
     image: ghcr.io/mornyeapp/mornye-python@sha256:f1f479b6d128c3497b79636ea2fbea9c5f45f62e40c3b1202e83b8ca0a9e8bfa
     entrypoint: ["python"]
