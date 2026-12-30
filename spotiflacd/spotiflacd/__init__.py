@@ -1,3 +1,3 @@
 """SpotiFLAC playback sidecar for Music Assistant."""
 
-__version__ = "0.3.2"
+__version__ = "0.3.3"

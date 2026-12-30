@@ -1,5 +1,5 @@
 name: "SpotiFLACd"
-version: "0.3.2"
+version: "0.3.3"
 slug: "spotiflacd"
 description: >-
   SpotiFLAC/Mornye playback sidecar that resolves metadata, downloads tracks,

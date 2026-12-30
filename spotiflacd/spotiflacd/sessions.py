@@ -14,7 +14,7 @@ from pathlib import Path
 from .cache import CacheEntry, TrackCache
 from .config import Settings
 from .engine import MornyeEngine
-from .errors import SessionCapacityError, SessionNotFoundError
+from .errors import SessionBusyError, SessionCapacityError, SessionNotFoundError
 from .metadata import clean_spotify_id
 from .models import AudioFormatOut
 
@@ -314,11 +314,16 @@ class SessionManager:
             raise SessionNotFoundError("Playback session has expired")
         return session
 
-    async def delete(self, session_id: str) -> None:
+    async def delete(self, session_id: str, *, force: bool = False) -> None:
         """Close a session, release its slot, and remove its temporary files."""
-        session = self._sessions.pop(session_id, None)
+        session = self._sessions.get(session_id)
         if session is None:
             raise SessionNotFoundError("Playback session not found")
+        if session.active_streams > 0 and not force:
+            raise SessionBusyError(
+                "Playback session is still serving an active stream"
+            )
+        self._sessions.pop(session_id, None)
         self._semaphore.release()
         if session.directory is not None:
             await asyncio.to_thread(shutil.rmtree, session.directory, True)
@@ -361,5 +366,5 @@ class SessionManager:
     async def close_all(self) -> None:
         """Close all sessions during shutdown."""
         for session_id in list(self._sessions):
-            await self.delete(session_id)
+            await self.delete(session_id, force=True)
         await asyncio.to_thread(shutil.rmtree, self.settings.temp_dir, True)

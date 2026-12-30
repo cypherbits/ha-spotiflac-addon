@@ -20,11 +20,17 @@ from spotiflacd.engine import MornyeEngine, _successful_provider, normalize_prob
 from spotiflacd.errors import (
     AudioProbeError,
     InvalidRequestError,
+    SessionBusyError,
     SessionCapacityError,
     SessionNotFoundError,
 )
 from spotiflacd.main import create_app
-from spotiflacd.metadata import MetadataService, clean_spotify_id
+from spotiflacd.metadata import (
+    MetadataService,
+    album_from_search,
+    clean_spotify_id,
+    track_from_raw,
+)
 from spotiflacd.models import AudioFormatOut
 from spotiflacd.sessions import SessionManager
 
@@ -34,6 +40,7 @@ def make_track(track_id: str = "mocktrack1") -> TrackMetadata:
         id=track_id,
         title="Test Tone",
         artists="Mock Artist",
+        artist_names=["Mock Artist"],
         album="Mock Album",
         album_artist="Mock Artist",
         isrc="TEST00000001",
@@ -61,6 +68,7 @@ class FakeMetadataClient:
                     "id": "mockalbum1",
                     "name": "Mock Album",
                     "artists": "Mock Artist",
+                    "artist_names": ["Mock Artist"],
                     "cover_url": "https://example.test/album.jpg",
                     "external_url": "https://open.spotify.com/album/mockalbum1",
                 }
@@ -201,7 +209,9 @@ class SidecarTestCase(unittest.IsolatedAsyncioTestCase):
         body = search.json()
         self.assertEqual(body["tracks"][0]["id"], "mocktrack1")
         self.assertEqual(body["tracks"][0]["isrc"], "TEST00000001")
+        self.assertEqual(body["tracks"][0]["artist_names"], ["Mock Artist"])
         self.assertEqual(body["albums"][0]["name"], "Mock Album")
+        self.assertEqual(body["albums"][0]["artist_names"], ["Mock Artist"])
         self.assertEqual(body["artists"][0]["name"], "Mock Artist")
 
         empty = await self.client.get("/v1/search?q=missing", headers=self.auth)
@@ -218,6 +228,8 @@ class SidecarTestCase(unittest.IsolatedAsyncioTestCase):
         album = await self.client.get("/v1/albums/mockalbum1", headers=self.auth)
         self.assertEqual(album.status_code, 200)
         self.assertEqual(len(album.json()["tracks"]), 1)
+        self.assertEqual(album.json()["artist_names"], ["Mock Artist"])
+        self.assertEqual(album.json()["tracks"][0]["artist_names"], ["Mock Artist"])
 
         artist = await self.client.get("/v1/artists/mockartist1", headers=self.auth)
         self.assertEqual(artist.status_code, 200)
@@ -226,6 +238,7 @@ class SidecarTestCase(unittest.IsolatedAsyncioTestCase):
         albums = await self.client.get("/v1/artists/mockartist1/albums", headers=self.auth)
         self.assertEqual(albums.status_code, 200)
         self.assertEqual(albums.json()[0]["id"], "mockalbum1")
+        self.assertEqual(albums.json()[0]["artist_names"], ["Mock Artist"])
 
         invalid = await self.client.get("/v1/tracks/bad!id", headers=self.auth)
         self.assertEqual(invalid.status_code, 422)
@@ -300,6 +313,37 @@ class SidecarTestCase(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(deleted.status_code, 204)
         gone = await self.client.get(f"/v1/streams/{session_id}")
         self.assertEqual(gone.status_code, 404)
+        self.assertFalse((self.tmp / "tmp" / session_id).exists())
+
+    async def test_sessions_active_streams_and_forced_delete(self) -> None:
+        created = await self.client.post(
+            "/v1/streams", headers=self.auth, json={"track_id": "mocktrack1"}
+        )
+        self.assertEqual(created.status_code, 200, created.text)
+        session_id = created.json()["session_id"]
+        sessions = (await self.client.get("/v1/sessions", headers=self.auth)).json()
+        self.assertEqual(sessions[0]["active_streams"], 0)
+
+        session = self.app.state.services.sessions.list_active()[0]
+        self.app.state.services.sessions.begin_stream(session)
+        self.addCleanup(self.app.state.services.sessions.end_stream, session)
+        sessions = (await self.client.get("/v1/sessions", headers=self.auth)).json()
+        self.assertEqual(sessions[0]["active_streams"], 1)
+
+        busy = await self.client.delete(f"/v1/sessions/{session_id}", headers=self.auth)
+        self.assertEqual(busy.status_code, 409)
+        self.assertEqual(busy.json()["error"]["code"], "session_busy")
+        still_there = await self.client.get("/v1/sessions", headers=self.auth)
+        self.assertEqual(len(still_there.json()), 1)
+        self.assertTrue((self.tmp / "tmp" / session_id).exists())
+
+        forced = await self.client.delete(
+            f"/v1/sessions/{session_id}?force=true", headers=self.auth
+        )
+        self.assertEqual(forced.status_code, 204)
+        self.assertEqual(
+            (await self.client.get("/v1/sessions", headers=self.auth)).json(), []
+        )
         self.assertFalse((self.tmp / "tmp" / session_id).exists())
 
     async def test_stream_validation_and_capacity(self) -> None:
@@ -513,6 +557,26 @@ class SessionManagerTestCase(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(session.file_path.exists())
         await manager.close_all()
 
+    async def test_busy_session_requires_forced_delete(self) -> None:
+        async def fake_download(url, quality, services, dest):
+            path = dest / "audio.flac"
+            path.write_bytes(b"fLaC" + b"x" * 20)
+            return path, "mock"
+
+        manager = self.make_manager(fake_download)
+        await manager.prepare_storage()
+        session = await manager.create("mocktrack1")
+        manager.begin_stream(session)
+        with self.assertRaises(SessionBusyError):
+            await manager.delete(session.session_id)
+        self.assertIn(session.session_id, manager._sessions)
+        self.assertEqual(manager.active_count, 1)
+        self.assertTrue(session.file_path.exists())
+        await manager.delete(session.session_id, force=True)
+        self.assertEqual(manager.active_count, 0)
+        self.assertFalse(session.file_path.exists())
+        await manager.close_all()
+
     async def test_stale_directories_are_removed_on_startup(self) -> None:
         async def fake_download(url, quality, services, dest):
             return dest / "audio.flac", "mock"
@@ -523,6 +587,102 @@ class SessionManagerTestCase(unittest.IsolatedAsyncioTestCase):
         (stale / "audio.flac").write_bytes(b"stale")
         await manager.prepare_storage()
         self.assertFalse(stale.exists())
+
+
+class ArtistNamesMetadataTests(unittest.IsolatedAsyncioTestCase):
+    """Tests for list-valued artist names in metadata responses."""
+
+    def test_track_and_search_album_artist_names(self) -> None:
+        track = track_from_raw(
+            {
+                "id": "track1",
+                "title": "Song",
+                "artists": "Tyler, The Creator, Guest",
+                "artist_names": ["Tyler, The Creator", "Guest"],
+            }
+        )
+        self.assertEqual(track.artist_names, ["Tyler, The Creator", "Guest"])
+        self.assertEqual(track.artists, "Tyler, The Creator, Guest")
+
+        album = album_from_search(
+            {
+                "id": "album1",
+                "name": "Album",
+                "artists": "Tyler, The Creator, Guest",
+                "artist_names": ["Tyler, The Creator", "Guest"],
+            }
+        )
+        self.assertEqual(album.artist_names, ["Tyler, The Creator", "Guest"])
+        self.assertEqual(album.artists, "Tyler, The Creator, Guest")
+
+    def test_artist_names_normalization_and_fallback(self) -> None:
+        track = track_from_raw(
+            {
+                "id": "track1",
+                "title": "Song",
+                "artists": "Artist",
+                "artist_names": ["  Artist  ", "", 7, "Guest"],
+            }
+        )
+        self.assertEqual(track.artist_names, ["Artist", "Guest"])
+        for value in ("", "Artist", [], {}):
+            raw = {
+                "id": "track1",
+                "title": "Song",
+                "artists": "Artist",
+                "artist_names": value,
+            }
+            self.assertEqual(track_from_raw(raw).artist_names, [])
+        self.assertEqual(
+            track_from_raw({"id": "track1", "title": "Song", "artists": "Artist"})
+            .artist_names,
+            [],
+        )
+        self.assertEqual(
+            album_from_search({"id": "album1", "name": "Album"}).artist_names, []
+        )
+
+    async def test_album_and_artist_albums_propagate_artist_names(self) -> None:
+        raw_track = {
+            "id": "track1",
+            "title": "Song",
+            "artists": "Tyler, The Creator, Guest",
+            "artist_names": ["Tyler, The Creator", "Guest"],
+            "album": "Album",
+            "album_id": "album1",
+            "artist_id": "artist1",
+        }
+
+        class Client:
+            async def get_album_tracks_async(self, album_id: str):
+                return {"name": "Album"}, [raw_track]
+
+            async def get_artist_albums_async(self, artist_id: str):
+                return {}, [raw_track]
+
+        service = MetadataService(client_factory=Client)
+        album = await service.album("album1")
+        self.assertEqual(album.artist_names, ["Tyler, The Creator", "Guest"])
+        self.assertEqual(album.artists, "Tyler, The Creator, Guest")
+        self.assertEqual(
+            album.tracks[0].artist_names, ["Tyler, The Creator", "Guest"]
+        )
+        albums = await service.artist_albums("artist1")
+        self.assertEqual(albums[0].artist_names, ["Tyler, The Creator", "Guest"])
+
+        class InfoOnlyClient:
+            async def get_album_tracks_async(self, album_id: str):
+                return (
+                    {
+                        "name": "Album",
+                        "artist_names": ["Album Artist", "Featured"],
+                    },
+                    [{"id": "track1", "title": "Song", "artists": "Album Artist"}],
+                )
+
+        info_service = MetadataService(client_factory=InfoOnlyClient)
+        info_album = await info_service.album("album1")
+        self.assertEqual(info_album.artist_names, ["Album Artist", "Featured"])
 
 
 class LogLevelSettingsTests(unittest.TestCase):

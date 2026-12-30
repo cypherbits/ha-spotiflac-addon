@@ -47,6 +47,17 @@ def _metadata_client() -> Any:
         ) from exc
 
 
+def _normalize_artist_names(value: Any) -> list[str]:
+    """Return a clean list of artist names from a raw metadata value."""
+    if not isinstance(value, list):
+        return []
+    return [
+        item.strip()
+        for item in value
+        if isinstance(item, str) and item.strip()
+    ]
+
+
 def _track_dict(raw: Any) -> dict[str, Any]:
     if isinstance(raw, dict):
         return dict(raw)
@@ -58,6 +69,7 @@ def _track_dict(raw: Any) -> dict[str, Any]:
             "id",
             "title",
             "artists",
+            "artist_names",
             "album",
             "album_id",
             "artist_id",
@@ -83,6 +95,7 @@ def track_from_raw(raw: Any) -> TrackOut:
         id=str(data.get("id") or ""),
         title=str(data.get("title") or data.get("name") or "Unknown title"),
         artists=str(data.get("artists") or ""),
+        artist_names=_normalize_artist_names(data.get("artist_names")),
         artist_id=str(data.get("artist_id") or ""),
         album=str(data.get("album") or data.get("album_name") or ""),
         album_id=str(data.get("album_id") or ""),
@@ -105,6 +118,7 @@ def album_from_search(raw: dict[str, Any]) -> AlbumOut:
         id=str(raw.get("id") or ""),
         name=str(raw.get("name") or raw.get("title") or "Unknown album"),
         artists=str(raw.get("artists") or raw.get("artist") or ""),
+        artist_names=_normalize_artist_names(raw.get("artist_names")),
         release_date=str(raw.get("release_date") or ""),
         cover_url=str(raw.get("cover_url") or raw.get("images") or ""),
         external_url=str(
@@ -201,11 +215,17 @@ class MetadataService:
             raise AssertionError("unreachable") from None  # pragma: no cover
         tracks = [track_from_raw(item) for item in raw_tracks]
         artists = next((track.artists for track in tracks if track.artists), "")
+        artist_names = next(
+            (track.artist_names for track in tracks if track.artist_names), []
+        )
+        if not artist_names:
+            artist_names = _normalize_artist_names((info or {}).get("artist_names"))
         artist_id = next((track.artist_id for track in tracks if track.artist_id), "")
         return AlbumOut(
             id=cleaned,
             name=str((info or {}).get("name") or "Unknown album"),
             artists=str((info or {}).get("artists") or artists),
+            artist_names=artist_names,
             artist_id=str((info or {}).get("artist_id") or artist_id),
             release_date=str((info or {}).get("release_date") or ""),
             cover_url=str((info or {}).get("cover_url") or ""),
@@ -252,6 +272,7 @@ class MetadataService:
                 id=track.album_id,
                 name=track.album or "Unknown album",
                 artists=track.artists,
+                artist_names=list(track.artist_names),
                 artist_id=track.artist_id or cleaned,
                 release_date=track.release_date,
                 cover_url=track.cover_url,

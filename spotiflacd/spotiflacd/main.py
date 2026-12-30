@@ -292,6 +292,7 @@ def create_app(
                 created_at=item.created_at,
                 expires_at=item.expires_at,
                 requests=item.requests,
+                active_streams=item.active_streams,
             )
             for item in _services(request).sessions.list_active()
         ]
@@ -299,9 +300,13 @@ def create_app(
     @app.delete(
         "/v1/sessions/{session_id}", status_code=204, dependencies=[Depends(_require_auth)]
     )
-    async def delete_session(session_id: str, request: Request) -> Response:
+    async def delete_session(
+        session_id: str,
+        request: Request,
+        force: bool = Query(default=False),
+    ) -> Response:
         """Close a playback session and delete its temporary audio."""
-        await _services(request).sessions.delete(session_id)
+        await _services(request).sessions.delete(session_id, force=force)
         return Response(status_code=204)
 
     @app.get("/v1/streams/{session_id}")

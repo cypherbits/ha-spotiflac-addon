@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.3.3
+
+- Expose `active_streams` per session in `GET /v1/sessions` so clients can
+  detect sessions that are still serving audio.
+- Reject `DELETE /v1/sessions/{session_id}` with HTTP 409 `session_busy` while
+  an audio stream is in flight; pass `force=true` to delete anyway.
+- Add `artist_names` lists to track and album responses alongside the existing
+  joined `artists` string.
+
 ## 0.3.2
 
 - Make the playback session TTL idle-based: serving `GET` or `HEAD` refreshes

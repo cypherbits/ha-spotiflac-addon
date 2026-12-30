@@ -27,6 +27,7 @@ class TrackOut(BaseModel):
     id: str
     title: str
     artists: str = ""
+    artist_names: list[str] = Field(default_factory=list)
     artist_id: str = ""
     album: str = ""
     album_id: str = ""
@@ -46,6 +47,7 @@ class AlbumOut(BaseModel):
     id: str
     name: str
     artists: str = ""
+    artist_names: list[str] = Field(default_factory=list)
     artist_id: str = ""
     release_date: str = ""
     cover_url: str = ""
@@ -105,6 +107,7 @@ class SessionOut(BaseModel):
     created_at: float
     expires_at: float
     requests: int
+    active_streams: int = 0
 
 
 class InfoOut(BaseModel):

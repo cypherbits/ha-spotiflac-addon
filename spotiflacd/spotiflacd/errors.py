@@ -77,6 +77,13 @@ class SessionNotFoundError(SpotiflacdError):
     status_code = 404
 
 
+class SessionBusyError(SpotiflacdError):
+    """The playback session is still serving an active audio stream."""
+
+    code = "session_busy"
+    status_code = 409
+
+
 class InvalidRangeError(SpotiflacdError):
     """The HTTP Range header cannot be satisfied for the session file."""
 

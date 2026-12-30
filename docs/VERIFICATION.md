@@ -13,7 +13,7 @@ python scripts/validate_release.py
 Result:
 
 ```text
-Release validation passed: version 0.3.2, tag not set
+Release validation passed: version 0.3.3, tag not set
 ```
 
 The validator checks `repository.yaml`, the add-on `config.yaml` required
@@ -32,17 +32,17 @@ Result:
 
 ```text
 ==> Validate add-on and release metadata
-Release validation passed: version 0.3.2, tag not set
+Release validation passed: version 0.3.3, tag not set
 ==> Clean previous test containers
 ==> Build test images
 ==> Start mock registry and sidecar
 ==> Sidecar unit tests
-Ran 40 tests in 0.442s
+Ran 45 tests in 0.448s
 OK
 ==> Entrypoint root-only options test
 Entrypoint read root-only options and started successfully.
 ==> Sidecar end-to-end tests
-Ran 5 tests in 0.784s
+Ran 5 tests in 0.817s
 OK
 ==> Stop and remove test containers
 All test suites passed.
@@ -63,6 +63,19 @@ root-only options handling, browser solver patch idempotency, persistent cache
 reuse, quality-specific cache keys, corrupt-cache recovery, TTL and
 least-recently-used size eviction, real Mornye extension installation, real
 download, `ffprobe`, `ffmpeg -ss` seeking, and HTTP ranges.
+
+## Sidecar API additions (0.3.3)
+
+Version `0.3.3` adds session activity visibility and multi-artist metadata:
+
+- `GET /v1/sessions` reports `active_streams` for each session;
+- `DELETE /v1/sessions/{session_id}` returns `409 session_busy` while audio is
+  streaming unless `force=true` is passed;
+- track and album payloads include `artist_names` lists alongside the existing
+  joined `artists` string.
+
+Tests verify busy-delete rejection, forced deletion, active stream reporting,
+and artist name propagation for tracks, albums, and artist album listings.
 
 ## Session lifecycle hardening (0.3.2)
 
