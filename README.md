@@ -265,8 +265,10 @@ repository.yaml                Home Assistant add-on repository metadata
 
 - **Buffered playback:** the sidecar downloads the complete track before
   serving it.
-- **Temporary files only:** playback sessions are deleted after playback or
-  expiry. This add-on does not archive FLAC files permanently.
+- **Bounded storage:** playback sessions are temporary and deleted after
+  playback or expiry. Completed lossless downloads may be retained in the
+  persistent cache under `/data/cache` until `cache_ttl_days` or
+  `cache_max_gb` limits remove them, unless caching is disabled.
 - **No public exposure by default:** run on a trusted LAN or VPN. Use TLS for
   any remote access.
 - **Extension-dependent:** metadata and download quality depend on the
