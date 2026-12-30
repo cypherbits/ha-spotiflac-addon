@@ -1,0 +1,3 @@
+* text=auto eol=lf
+*.sflx binary
+*.svg text eol=lf

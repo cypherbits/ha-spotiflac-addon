@@ -1,0 +1,71 @@
+name: ha-spotiflac-addon-test
+
+services:
+  mock-registry:
+    build:
+      context: .
+      dockerfile: docker/mock-registry.Dockerfile
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "python",
+          "-c",
+          "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/healthz', timeout=3)",
+        ]
+      interval: 3s
+      timeout: 5s
+      retries: 20
+      start_period: 10s
+
+  sidecar:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    volumes:
+      - sidecar-test-data:/data
+      - ./tests/options.test.json:/data/options.json:ro
+    depends_on:
+      mock-registry:
+        condition: service_healthy
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "python",
+          "-c",
+          "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8765/healthz', timeout=3)",
+        ]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+      start_period: 15s
+
+  sidecar-unit:
+    image: ghcr.io/mornyeapp/mornye-python@sha256:f1f479b6d128c3497b79636ea2fbea9c5f45f62e40c3b1202e83b8ca0a9e8bfa
+    entrypoint: ["python"]
+    command: ["-m", "unittest", "discover", "-s", "tests", "-v"]
+    working_dir: /opt/spotiflacd
+    environment:
+      PYTHONPATH: /opt/spotiflacd
+    volumes:
+      - ./spotiflacd/spotiflacd:/opt/spotiflacd/spotiflacd:ro
+      - ./spotiflacd/run.py:/opt/spotiflacd/run.py:ro
+      - ./tests/unit:/opt/spotiflacd/tests:ro
+
+  e2e:
+    image: ghcr.io/mornyeapp/mornye-python@sha256:f1f479b6d128c3497b79636ea2fbea9c5f45f62e40c3b1202e83b8ca0a9e8bfa
+    entrypoint: ["python"]
+    command: ["/tests/e2e/test_sidecar_e2e.py", "-v"]
+    working_dir: /tests/e2e
+    environment:
+      SPOTIFLACD_TEST_URL: http://sidecar:8765
+      SPOTIFLACD_TOKEN: test-token
+    depends_on:
+      sidecar:
+        condition: service_healthy
+    volumes:
+      - ./tests/e2e:/tests/e2e:ro
+
+volumes:
+  sidecar-test-data:

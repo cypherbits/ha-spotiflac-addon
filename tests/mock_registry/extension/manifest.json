@@ -1,0 +1,29 @@
+{
+  "name": "mock",
+  "displayName": "Mock Provider",
+  "version": "0.1.0",
+  "description": "Deterministic local test provider for the SpotiFLAC sidecar integration tests.",
+  "homepage": "http://mock-registry:8080/",
+  "type": ["download_provider"],
+  "permissions": {
+    "network": ["mock-registry"],
+    "storage": true,
+    "file": true,
+    "allowHttp": true
+  },
+  "qualityOptions": [
+    {
+      "id": "LOSSLESS",
+      "kind": "lossless",
+      "label": "Lossless",
+      "description": "Deterministic four-second test FLAC."
+    },
+    {
+      "id": "HI_RES_LOSSLESS",
+      "kind": "lossless",
+      "label": "Hi-Res Lossless",
+      "description": "Deterministic four-second test FLAC."
+    }
+  ],
+  "minAppVersion": "1.0.0"
+}

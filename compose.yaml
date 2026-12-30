@@ -1,0 +1,31 @@
+name: spotiflacd
+
+services:
+  spotiflacd:
+    image: ghcr.io/cypherbits/ha-spotiflac-addon:${SPOTIFLACD_IMAGE_TAG:-latest}
+    build: .
+    restart: unless-stopped
+    ports:
+      - "${SPOTIFLACD_HOST_PORT:-8765}:8765"
+    environment:
+      SPOTIFLACD_TOKEN: ${SPOTIFLACD_TOKEN:?set SPOTIFLACD_TOKEN in .env or the stack environment}
+      SPOTIFLACD_SERVICES: ${SPOTIFLACD_SERVICES:-ext:qobuz-web,ext:tidal-web,ext:amazon,ext:apple-music,ext:deezer,ext:beatport}
+      SPOTIFLACD_SESSION_TTL_SECONDS: ${SPOTIFLACD_SESSION_TTL_SECONDS:-900}
+      SPOTIFLACD_MAX_SESSIONS: ${SPOTIFLACD_MAX_SESSIONS:-2}
+      SPOTIFLACD_MAX_WAIT_SECONDS: ${SPOTIFLACD_MAX_WAIT_SECONDS:-30}
+      SPOTIFLACD_DOWNLOAD_TIMEOUT_SECONDS: ${SPOTIFLACD_DOWNLOAD_TIMEOUT_SECONDS:-300}
+      SPOTIFLACD_CLEANUP_INTERVAL_SECONDS: ${SPOTIFLACD_CLEANUP_INTERVAL_SECONDS:-60}
+      SPOTIFLACD_SYNC_EXTENSIONS: ${SPOTIFLACD_SYNC_EXTENSIONS:-true}
+      SPOTIFLACD_LOSSLESS_QUALITY: ${SPOTIFLACD_LOSSLESS_QUALITY:-LOSSLESS}
+      SPOTIFLACD_HI_RES_QUALITY: ${SPOTIFLACD_HI_RES_QUALITY:-HI_RES_LOSSLESS}
+      SPOTIFLACD_PUBLIC_URL: ${SPOTIFLACD_PUBLIC_URL:-}
+      MORNYE_REGISTRIES: ${MORNYE_REGISTRIES:-https://raw.githubusercontent.com/mornyeapp/Mornye-Extension/main/registry-unified.json}
+      MORNYE_EXT_UPDATE_INTERVAL: ${MORNYE_EXT_UPDATE_INTERVAL:-3600}
+      MORNYE_EXT_ALLOW_PRIVATE_NETWORK: ${MORNYE_EXT_ALLOW_PRIVATE_NETWORK:-0}
+      PUID: ${PUID:-1000}
+      PGID: ${PGID:-1000}
+    volumes:
+      - spotiflac-data:/data
+
+volumes:
+  spotiflac-data:

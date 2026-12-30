@@ -1,0 +1,49 @@
+name: "SpotiFLACd"
+version: "0.1.0"
+slug: "spotiflacd"
+description: >-
+  SpotiFLAC/Mornye playback sidecar that resolves metadata, downloads tracks,
+  and serves temporary audio streams for Music Assistant.
+url: "https://github.com/cypherbits/ha-spotiflac-addon"
+image: "ghcr.io/cypherbits/ha-spotiflac-addon"
+arch:
+  - aarch64
+  - amd64
+init: false
+startup: application
+boot: auto
+backup: cold
+ports:
+  8765/tcp: 8765
+ports_description:
+  8765/tcp: "SpotiFLACd HTTP API for the Music Assistant provider"
+options:
+  token: ""
+  services: "ext:qobuz-web,ext:tidal-web,ext:amazon,ext:apple-music,ext:deezer,ext:beatport"
+  session_ttl_seconds: 900
+  max_sessions: 2
+  max_wait_seconds: 30
+  download_timeout_seconds: 300
+  cleanup_interval_seconds: 60
+  sync_extensions: true
+  lossless_quality: "LOSSLESS"
+  hi_res_quality: "HI_RES_LOSSLESS"
+  public_url: ""
+  registry: "https://raw.githubusercontent.com/mornyeapp/Mornye-Extension/main/registry-unified.json"
+  extension_update_interval: 3600
+  allow_private_network: false
+schema:
+  token: password
+  services: str
+  session_ttl_seconds: int(10,)
+  max_sessions: int(1,)
+  max_wait_seconds: int(0,)
+  download_timeout_seconds: int(1,)
+  cleanup_interval_seconds: int(1,)
+  sync_extensions: bool
+  lossless_quality: str
+  hi_res_quality: str
+  public_url: str?
+  registry: str
+  extension_update_interval: int(0,)
+  allow_private_network: bool

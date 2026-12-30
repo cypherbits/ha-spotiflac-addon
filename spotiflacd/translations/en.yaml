@@ -1,0 +1,48 @@
+configuration:
+  token:
+    name: Sidecar token
+    description: >-
+      Bearer token shared with the Music Assistant SpotiFLAC provider. Use a
+      long random value and enter the same token in the provider setup form.
+  services:
+    name: Mornye services
+    description: >-
+      Comma-separated Mornye download services in priority order.
+  session_ttl_seconds:
+    name: Session TTL
+    description: Idle playback session lifetime in seconds.
+  max_sessions:
+    name: Maximum sessions
+    description: Maximum number of prepared or active playback sessions.
+  max_wait_seconds:
+    name: Maximum wait
+    description: Seconds a new stream waits for a free session slot.
+  download_timeout_seconds:
+    name: Download timeout
+    description: Per-track Mornye download timeout in seconds.
+  cleanup_interval_seconds:
+    name: Cleanup interval
+    description: How often expired sessions are removed, in seconds.
+  sync_extensions:
+    name: Sync extensions at startup
+    description: Install or update extensions from the configured registry at startup.
+  lossless_quality:
+    name: Lossless quality tier
+    description: Mornye quality tier requested by the provider's lossless setting.
+  hi_res_quality:
+    name: Hi-Res quality tier
+    description: Mornye quality tier requested by the provider's Hi-Res setting.
+  public_url:
+    name: Public URL
+    description: >-
+      Optional externally reachable base URL used in returned audio session
+      URLs. Leave empty to use the incoming request URL.
+  registry:
+    name: Extension registry
+    description: Registry JSON URL(s), comma-separated.
+  extension_update_interval:
+    name: Extension update interval
+    description: Registry recheck interval in seconds. Use 0 to disable periodic checks.
+  allow_private_network:
+    name: Allow private network access
+    description: Allow Mornye extensions to reach LAN endpoints.
