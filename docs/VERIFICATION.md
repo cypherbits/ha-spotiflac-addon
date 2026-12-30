@@ -13,7 +13,7 @@ python scripts/validate_release.py
 Result:
 
 ```text
-Release validation passed: version 0.3.0, tag not set
+Release validation passed: version 0.3.1, tag not set
 ```
 
 The validator checks `repository.yaml`, the add-on `config.yaml` required
@@ -32,17 +32,17 @@ Result:
 
 ```text
 ==> Validate add-on and release metadata
-Release validation passed: version 0.3.0, tag not set
+Release validation passed: version 0.3.1, tag not set
 ==> Clean previous test containers
 ==> Build test images
 ==> Start mock registry and sidecar
 ==> Sidecar unit tests
-Ran 30 tests in 0.135s
+Ran 36 tests in 0.170s
 OK
 ==> Entrypoint root-only options test
 Entrypoint read root-only options and started successfully.
 ==> Sidecar end-to-end tests
-Ran 5 tests in 0.766s
+Ran 5 tests in 0.778s
 OK
 ==> Stop and remove test containers
 All test suites passed.
@@ -63,6 +63,19 @@ root-only options handling, browser solver patch idempotency, persistent cache
 reuse, quality-specific cache keys, corrupt-cache recovery, TTL and
 least-recently-used size eviction, real Mornye extension installation, real
 download, `ffprobe`, `ffmpeg -ss` seeking, and HTTP ranges.
+
+## Cache hardening (0.3.1)
+
+Version `0.3.1` fixes issues found in the initial cache implementation. Tests
+verify:
+
+- cache cleanup skips files referenced by active sessions;
+- concurrent requests for the same track and quality download only once;
+- dot-only or malformed cache keys cannot escape the cache root;
+- lossy fallback results are not cached for lossless/Hi-Res requests;
+- the reported provider comes from the successful Mornye result, not the first
+  configured service;
+- `public_url` rejects paths, queries, and fragments.
 
 ## Persistent cache
 

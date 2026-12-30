@@ -8,6 +8,7 @@ import os
 import tempfile
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import patch
 
 import httpx
@@ -15,7 +16,7 @@ from mornye.core.models import TrackMetadata
 
 from spotiflacd import __version__
 from spotiflacd.config import Settings
-from spotiflacd.engine import MornyeEngine, normalize_probe
+from spotiflacd.engine import MornyeEngine, _successful_provider, normalize_probe
 from spotiflacd.errors import (
     AudioProbeError,
     InvalidRequestError,
@@ -474,6 +475,18 @@ class LogLevelSettingsTests(unittest.TestCase):
 
 class PureHelperTests(unittest.TestCase):
     """Tests for identifier parsing and probe normalization."""
+
+    def test_successful_provider_uses_actual_result(self) -> None:
+        client = SimpleNamespace(
+            _downloader=SimpleNamespace(
+                _last_results={
+                    "1": SimpleNamespace(success=False, provider="ext:qobuz-web"),
+                    "2": SimpleNamespace(success=True, provider="ext:tidal-web"),
+                }
+            )
+        )
+        self.assertEqual(_successful_provider(client), "tidal-web")
+        self.assertEqual(_successful_provider(SimpleNamespace()), "unknown")
 
     def test_clean_spotify_id(self) -> None:
         self.assertEqual(clean_spotify_id("mocktrack1", "track"), "mocktrack1")

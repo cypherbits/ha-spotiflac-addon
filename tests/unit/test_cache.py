@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import tempfile
 import unittest
 from pathlib import Path
@@ -129,6 +130,60 @@ class SessionCacheTests(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(second.cached)
         await manager.close_all()
 
+    async def test_concurrent_same_track_downloads_once(self) -> None:
+        calls = 0
+
+        async def fake_download(url, quality, services, dest):
+            nonlocal calls
+            calls += 1
+            await asyncio.sleep(0.02)
+            path = dest / "audio.flac"
+            path.write_bytes(b"fLaC" + b"x" * 512)
+            return path, "deezer"
+
+        manager = self.make_manager(fake_download, max_sessions=2)
+        await manager.prepare_storage()
+        first, second = await asyncio.gather(
+            manager.create("mocktrack1", "lossless"),
+            manager.create("mocktrack1", "lossless"),
+        )
+        self.assertEqual(calls, 1)
+        self.assertTrue(first.cached or second.cached)
+        await manager.close_all()
+
+    async def test_lossy_fallback_is_not_cached(self) -> None:
+        calls = 0
+
+        async def fake_download(url, quality, services, dest):
+            nonlocal calls
+            calls += 1
+            path = dest / "audio.m4a"
+            path.write_bytes(b"aac" + b"x" * 512)
+            return path, "deezer"
+
+        async def fake_probe(path: Path) -> tuple[AudioFormatOut, int]:
+            return (
+                AudioFormatOut(
+                    content_type="m4a",
+                    codec="aac",
+                    container="mov",
+                    sample_rate=44100,
+                    bit_depth=16,
+                    channels=2,
+                ),
+                4000,
+            )
+
+        settings = make_settings(self.tmp)
+        engine = MornyeEngine(settings, download_fn=fake_download, probe_fn=fake_probe)
+        manager = SessionManager(settings, engine, clock=lambda: self.now)
+        await manager.prepare_storage()
+        first = await manager.create("mocktrack1", "lossless")
+        second = await manager.create("mocktrack1", "lossless")
+        self.assertEqual(calls, 2)
+        self.assertFalse(first.cached or second.cached)
+        await manager.close_all()
+
     async def test_disabled_cache_removes_temporary_file(self) -> None:
         async def fake_download(url, quality, services, dest):
             path = dest / "audio.flac"
@@ -188,6 +243,24 @@ class TrackCacheCleanupTests(unittest.TestCase):
         self.assertEqual(cache.cleanup(), 1)
         self.assertTrue(first.exists())
         self.assertFalse(second.exists())
+
+    def test_protected_active_entry_is_not_evicted(self) -> None:
+        settings = make_settings(self.tmp, cache_max_gb=0.00001)
+        cache = TrackCache(settings, clock=lambda: self.now)
+        first = self.put_entry(cache, "track1", 6000)
+        self.now += 10
+        second = self.put_entry(cache, "track2", 6000)
+        self.assertEqual(cache.cleanup(protected={first}), 1)
+        self.assertTrue(first.exists())
+        self.assertFalse(second.exists())
+
+    def test_cache_keys_cannot_escape_root(self) -> None:
+        settings = make_settings(self.tmp)
+        cache = TrackCache(settings, clock=lambda: self.now)
+        entry_dir = cache._entry_dir("track1", "..")
+        self.assertEqual(entry_dir.parent.name, "track1")
+        self.assertEqual(entry_dir.name, "_")
+        self.assertEqual(entry_dir.resolve().parent.parent, cache.root.resolve())
 
 
 if __name__ == "__main__":

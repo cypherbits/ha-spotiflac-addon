@@ -237,8 +237,21 @@ class MornyeEngine:
             raise DownloadFailedError("Mornye returned no audio for the requested track")
         if not _is_inside(path, dest_dir):
             raise DownloadFailedError("The engine wrote outside its session directory")
-        provider = services[0].removeprefix("ext:") if services else "unknown"
+        provider = _successful_provider(client)
         return path, provider
+
+
+def _successful_provider(client: Any) -> str:
+    """Return the provider that succeeded, if Mornye exposes its results."""
+    downloader = getattr(client, "_downloader", None)
+    results = getattr(downloader, "_last_results", None)
+    if isinstance(results, dict):
+        for result in results.values():
+            if getattr(result, "success", False):
+                provider = str(getattr(result, "provider", "") or "").removeprefix("ext:")
+                if provider:
+                    return provider
+    return "unknown"
 
 
 def _file_size(path: Path) -> int | None:

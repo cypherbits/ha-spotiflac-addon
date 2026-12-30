@@ -106,10 +106,10 @@ The generic image is published at:
 
 ```text
 ghcr.io/cypherbits/ha-spotiflac-addon:latest
-ghcr.io/cypherbits/ha-spotiflac-addon:0.3.0
+ghcr.io/cypherbits/ha-spotiflac-addon:0.3.1
 ```
 
-Use a pinned version such as `0.3.0` in production.
+Use a pinned version such as `0.3.1` in production.
 
 ### Docker Compose
 
@@ -196,8 +196,10 @@ download is not reused for a Hi-Res request.
 Sessions in `/data/tmp` are still temporary and are removed after playback or
 expiry. Cached files are retained until `cache_ttl_days` pass without access
 or until the cache exceeds `cache_max_gb`; in that case the least recently
-used tracks are removed first. Corrupt or incomplete cache entries are
-ignored and downloaded again.
+used tracks are removed first. Files referenced by active sessions are
+protected from cleanup. Corrupt or incomplete cache entries are ignored and
+downloaded again, and lossy fallback results are never cached for lossless or
+Hi-Res requests.
 
 ## Releases
 

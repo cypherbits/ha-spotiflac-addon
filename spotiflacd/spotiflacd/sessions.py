@@ -20,6 +20,19 @@ from .models import AudioFormatOut
 
 LOGGER = logging.getLogger(__name__)
 
+_LOSSLESS_CODECS = {
+    "flac",
+    "alac",
+    "wavpack",
+    "ape",
+    "tta",
+}
+
+
+def _is_lossless(audio_format: AudioFormatOut) -> bool:
+    codec = audio_format.codec.lower()
+    return codec in _LOSSLESS_CODECS or codec.startswith("pcm_")
+
 
 @dataclass
 class Session:
@@ -60,6 +73,7 @@ class SessionManager:
         self._id_factory = id_factory or (lambda: secrets.token_urlsafe(24))
         self._semaphore = asyncio.Semaphore(settings.max_sessions)
         self._sessions: dict[str, Session] = {}
+        self._key_locks: dict[str, asyncio.Lock] = {}
         self.cache = (
             TrackCache(settings, clock=clock) if settings.cache_enabled else None
         )
@@ -93,6 +107,13 @@ class SessionManager:
                 count += 1
         return count
 
+    def _key_lock(self, key: str) -> asyncio.Lock:
+        lock = self._key_locks.get(key)
+        if lock is None:
+            lock = asyncio.Lock()
+            self._key_locks[key] = lock
+        return lock
+
     async def create(
         self,
         track_id: str,
@@ -108,73 +129,80 @@ class SessionManager:
         session_id = self._id_factory()
         session_dir: Path | None = None
         try:
-            cached = (
-                await asyncio.to_thread(self.cache.get, cleaned, quality_tier)
-                if self.cache is not None
-                else None
-            )
-            if cached is not None:
-                session = self._make_session(
-                    session_id,
-                    cleaned,
-                    cached,
-                    directory=None,
-                    cached=True,
+            async with self._key_lock(f"{cleaned}:{quality_tier}"):
+                cached = (
+                    await asyncio.to_thread(self.cache.get, cleaned, quality_tier)
+                    if self.cache is not None
+                    else None
                 )
-                self._sessions[session_id] = session
-                self._log_ready(session)
-                return session
-
-            session_dir = self.settings.temp_dir / session_id
-            session_dir.mkdir(parents=True, exist_ok=False)
-            outcome = await self.engine.download_track(
-                f"https://open.spotify.com/track/{cleaned}",
-                quality_tier,
-                selected_services,
-                session_dir,
-            )
-            file_path = outcome.file_path
-            provider = outcome.provider
-            audio_format = outcome.audio_format
-            duration_ms = outcome.duration_ms
-            size_bytes = outcome.size_bytes
-            session_directory: Path | None = session_dir
-            if self.cache is not None:
-                try:
-                    entry = await asyncio.to_thread(
-                        self.cache.put,
+                if cached is not None:
+                    session = self._make_session(
+                        session_id,
                         cleaned,
-                        quality_tier,
-                        outcome.file_path,
-                        provider=outcome.provider,
-                        audio_format=outcome.audio_format,
-                        duration_ms=outcome.duration_ms,
-                        size_bytes=outcome.size_bytes,
+                        cached,
+                        directory=None,
+                        cached=True,
                     )
-                except Exception as exc:  # noqa: BLE001 - cache must not break playback
-                    LOGGER.warning("Could not store completed track in cache: %s", exc)
-                else:
-                    file_path = entry.file_path
-                    provider = entry.provider
-                    audio_format = entry.audio_format
-                    duration_ms = entry.duration_ms
-                    size_bytes = entry.size_bytes
-                    session_directory = None
-                    await asyncio.to_thread(shutil.rmtree, session_dir, True)
-            now = self._clock()
-            session = Session(
-                session_id=session_id,
-                track_id=cleaned,
-                directory=session_directory,
-                file_path=file_path,
-                provider=provider,
-                audio_format=audio_format,
-                duration_ms=duration_ms,
-                size_bytes=size_bytes,
-                created_at=now,
-                expires_at=now + self.settings.session_ttl_seconds,
-                cached=False,
-            )
+                    self._sessions[session_id] = session
+                    self._log_ready(session)
+                    return session
+
+                session_dir = self.settings.temp_dir / session_id
+                session_dir.mkdir(parents=True, exist_ok=False)
+                outcome = await self.engine.download_track(
+                    f"https://open.spotify.com/track/{cleaned}",
+                    quality_tier,
+                    selected_services,
+                    session_dir,
+                )
+                file_path = outcome.file_path
+                provider = outcome.provider
+                audio_format = outcome.audio_format
+                duration_ms = outcome.duration_ms
+                size_bytes = outcome.size_bytes
+                session_directory: Path | None = session_dir
+                if self.cache is not None and _is_lossless(outcome.audio_format):
+                    try:
+                        entry = await asyncio.to_thread(
+                            self.cache.put,
+                            cleaned,
+                            quality_tier,
+                            outcome.file_path,
+                            provider=outcome.provider,
+                            audio_format=outcome.audio_format,
+                            duration_ms=outcome.duration_ms,
+                            size_bytes=outcome.size_bytes,
+                        )
+                    except Exception as exc:  # noqa: BLE001 - cache must not break playback
+                        LOGGER.warning("Could not store completed track in cache: %s", exc)
+                    else:
+                        file_path = entry.file_path
+                        provider = entry.provider
+                        audio_format = entry.audio_format
+                        duration_ms = entry.duration_ms
+                        size_bytes = entry.size_bytes
+                        session_directory = None
+                        await asyncio.to_thread(shutil.rmtree, session_dir, True)
+                elif self.cache is not None:
+                    LOGGER.info(
+                        "Not caching track %s: codec %s is not lossless",
+                        cleaned,
+                        outcome.audio_format.codec,
+                    )
+                now = self._clock()
+                session = Session(
+                    session_id=session_id,
+                    track_id=cleaned,
+                    directory=session_directory,
+                    file_path=file_path,
+                    provider=provider,
+                    audio_format=audio_format,
+                    duration_ms=duration_ms,
+                    size_bytes=size_bytes,
+                    created_at=now,
+                    expires_at=now + self.settings.session_ttl_seconds,
+                    cached=False,
+                )
         except BaseException:
             self._semaphore.release()
             if session_dir is not None:
@@ -261,10 +289,15 @@ class SessionManager:
         )
 
     async def cleanup_cache(self) -> int:
-        """Remove expired or oversized cached tracks."""
+        """Remove expired or oversized cached tracks, sparing active sessions."""
         if self.cache is None:
             return 0
-        removed = await asyncio.to_thread(self.cache.cleanup)
+        protected = {
+            session.file_path.resolve()
+            for session in self._sessions.values()
+            if session.directory is None
+        }
+        removed = await asyncio.to_thread(self.cache.cleanup, protected)
         if removed:
             LOGGER.info("Removed %d expired or oversized cache entries", removed)
         return removed

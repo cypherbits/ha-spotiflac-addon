@@ -140,6 +140,27 @@ class RunEntrypointTests(unittest.TestCase):
                 self.assertEqual(run.main(), 1)
                 execv.assert_not_called()
 
+    def test_public_url_cannot_include_path_or_query(self) -> None:
+        for value in (
+            "http://192.168.1.100:8765/api",
+            "http://192.168.1.100:8765/?x=1",
+            "http://192.168.1.100:8765/#frag",
+        ):
+            with tempfile.TemporaryDirectory() as tmp:
+                options = Path(tmp) / "options.json"
+                options.write_text(
+                    json.dumps({"token": "secret", "public_url": value}),
+                    encoding="utf-8",
+                )
+                env = {"SPOTIFLACD_OPTIONS_FILE": str(options)}
+                with (
+                    patch.dict(os.environ, env, clear=True),
+                    patch("sys.stderr"),
+                    patch.object(run.os, "execv") as execv,
+                ):
+                    self.assertEqual(run.main(), 1, value)
+                    execv.assert_not_called()
+
     def test_main_uses_home_assistant_options_file(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             options = Path(tmp) / "options.json"

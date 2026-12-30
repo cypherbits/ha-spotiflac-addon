@@ -97,9 +97,17 @@ def main() -> int:
         return 1
     if public_url:
         parsed = urlparse(public_url)
-        if parsed.scheme not in {"http", "https"} or not parsed.netloc:
+        if (
+            parsed.scheme not in {"http", "https"}
+            or not parsed.netloc
+            or parsed.path not in {"", "/"}
+            or parsed.params
+            or parsed.query
+            or parsed.fragment
+        ):
             print(
-                "SPOTIFLACD_PUBLIC_URL/public_url must be an http(s) URL.",
+                "SPOTIFLACD_PUBLIC_URL/public_url must be a base http(s) URL "
+                "without path, query, or fragment.",
                 file=sys.stderr,
             )
             return 1

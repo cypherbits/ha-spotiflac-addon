@@ -22,6 +22,12 @@ _METADATA_NAME = "metadata.json"
 _SAFE_KEY = re.compile(r"[^A-Za-z0-9_.-]+")
 
 
+def _safe_key(value: str, *, lower: bool = False) -> str:
+    text = value.strip().lower() if lower else value.strip()
+    key = _SAFE_KEY.sub("_", text).strip(".")
+    return key or "_"
+
+
 @dataclass(frozen=True)
 class CacheEntry:
     """A cached audio file and the metadata needed to serve it."""
@@ -52,9 +58,7 @@ class TrackCache:
         return self.cleanup()
 
     def _entry_dir(self, track_id: str, quality: str) -> Path:
-        track_key = _SAFE_KEY.sub("_", track_id)
-        quality_key = _SAFE_KEY.sub("_", quality.lower())
-        return self.root / track_key / quality_key
+        return self.root / _safe_key(track_id) / _safe_key(quality, lower=True)
 
     @staticmethod
     def _metadata_path(entry_dir: Path) -> Path:
@@ -171,13 +175,14 @@ class TrackCache:
             size_bytes=metadata["size_bytes"],
         )
 
-    def cleanup(self) -> int:
-        """Remove expired entries and then enforce the configured size limit."""
+    def cleanup(self, protected: set[Path] | None = None) -> int:
+        """Remove expired entries and enforce the size limit, sparing active files."""
         if not self.root.is_dir():
             return 0
+        protected_paths = {path.resolve() for path in (protected or set())}
         now = self._clock()
         max_age = self.settings.cache_ttl_days * 86400
-        entries: list[tuple[float, int, Path]] = []
+        entries: list[tuple[float, int, Path, bool]] = []
         removed = 0
         for track_dir in list(self.root.iterdir()):
             if not track_dir.is_dir():
@@ -194,17 +199,22 @@ class TrackCache:
                     accessed_at = float(metadata.get("accessed_at") or 0.0)
                 except (TypeError, ValueError):
                     accessed_at = 0.0
-                if now - accessed_at > max_age:
+                is_protected = entry.file_path.resolve() in protected_paths
+                if now - accessed_at > max_age and not is_protected:
                     self._remove_entry(entry_dir)
                     removed += 1
                     continue
-                entries.append((accessed_at, entry.size_bytes, entry_dir))
+                entries.append((accessed_at, entry.size_bytes, entry_dir, is_protected))
 
         max_bytes = int(self.settings.cache_max_gb * 1024 * 1024 * 1024)
-        total = sum(size for _, size, _ in entries)
-        for _, size, entry_dir in sorted(entries, key=lambda item: item[0]):
+        total = sum(size for _, size, _, _ in entries)
+        for _, size, entry_dir, is_protected in sorted(
+            entries, key=lambda item: item[0]
+        ):
             if total <= max_bytes:
                 break
+            if is_protected:
+                continue
             self._remove_entry(entry_dir)
             total -= size
             removed += 1

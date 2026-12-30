@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.3.1
+
+- Protect cache files referenced by active playback sessions from TTL and
+  size-limit cleanup.
+- Serialize cache misses for the same track and quality so concurrent requests
+  do not download or replace the entry twice.
+- Sanitize cache keys so dot-only or malformed quality values cannot escape
+  the cache root.
+- Do not cache lossy fallback results for lossless/Hi-Res requests.
+- Report the provider that actually succeeded instead of always attributing
+  the download to the first configured service.
+- Reject `public_url` values containing a path, query, or fragment.
+- Avoid recursive `chown` of storage directories when ownership is unchanged.
+
 ## 0.3.0
 
 - Add a persistent track cache under `/data/cache`, keyed by Spotify track id

@@ -20,8 +20,17 @@ if [ -r "$OPTIONS_SOURCE" ]; then
     export SPOTIFLACD_OPTIONS_FILE="$OPTIONS_COPY"
 fi
 
+chown_if_needed() {
+    current="$(stat -c '%u:%g' "$1" 2>/dev/null || true)"
+    if [ "$current" != "$PUID:$PGID" ]; then
+        chown -R "$PUID:$PGID" "$1"
+    fi
+}
+
 if [ "$(id -u)" = "0" ]; then
-    chown -R "$PUID:$PGID" "$DATA_DIR" "$TEMP_DIR" "$CACHE_DIR"
+    chown_if_needed "$DATA_DIR"
+    chown_if_needed "$TEMP_DIR"
+    chown_if_needed "$CACHE_DIR"
     exec setpriv --reuid="$PUID" --regid="$PGID" --clear-groups "$@"
 fi
 
