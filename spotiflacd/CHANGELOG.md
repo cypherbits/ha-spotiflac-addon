@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.4.0
+
+- Add a permanent `archive` storage mode for Docker Compose. Completed
+  lossless downloads are stored in a readable artist/album tree under
+  `/data/archive` with a separate SQLite index at
+  `/data/state/archive.sqlite3`.
+- Make Docker Compose default to `archive` and mount a host folder
+  (`SPOTIFLACD_DATA_PATH`, default `./spotiflac-data`) at `/data`.
+- Keep the Home Assistant add-on on the bounded cache mode; add-on startup
+  forces cache mode and explicit `SPOTIFLACD_CONFIG_SOURCE=env` prevents a
+  restored `options.json` from changing Compose behaviour.
+- Never auto-delete archive entries; quarantine invalid files and recover
+  pending index writes without removing audio.
+- Report `storage_mode` from `GET /v1/info`.
+
 ## 0.3.3
 
 - Expose `active_streams` per session in `GET /v1/sessions` so clients can

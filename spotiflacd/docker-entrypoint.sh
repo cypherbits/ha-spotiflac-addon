@@ -6,8 +6,11 @@ PGID="${PGID:-1000}"
 DATA_DIR="${SPOTIFLACD_DATA_DIR:-/data/mornye}"
 TEMP_DIR="${SPOTIFLACD_TEMP_DIR:-/data/tmp}"
 CACHE_DIR="${SPOTIFLACD_CACHE_DIR:-/data/cache}"
+ARCHIVE_DIR="${SPOTIFLACD_ARCHIVE_DIR:-/data/archive}"
+ARCHIVE_INDEX="${SPOTIFLACD_ARCHIVE_INDEX:-/data/state/archive.sqlite3}"
+ARCHIVE_STATE_DIR="$(dirname "$ARCHIVE_INDEX")"
 
-mkdir -p "$DATA_DIR" "$TEMP_DIR" "$CACHE_DIR"
+mkdir -p "$DATA_DIR" "$TEMP_DIR" "$CACHE_DIR" "$ARCHIVE_DIR" "$ARCHIVE_STATE_DIR"
 
 # Home Assistant writes /data/options.json as root with restricted permissions.
 # Read it while privileged, then hand a private copy to the unprivileged process.
@@ -31,6 +34,8 @@ if [ "$(id -u)" = "0" ]; then
     chown_if_needed "$DATA_DIR"
     chown_if_needed "$TEMP_DIR"
     chown_if_needed "$CACHE_DIR"
+    chown_if_needed "$ARCHIVE_DIR"
+    chown_if_needed "$ARCHIVE_STATE_DIR"
     exec setpriv --reuid="$PUID" --regid="$PGID" --clear-groups "$@"
 fi
 

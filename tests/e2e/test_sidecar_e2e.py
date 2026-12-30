@@ -5,12 +5,18 @@ from __future__ import annotations
 import asyncio
 import json
 import os
+import sqlite3
 import subprocess
 import unittest
+from pathlib import Path
 
 import httpx
 
 BASE_URL = os.getenv("SPOTIFLACD_TEST_URL", "http://sidecar:8765").rstrip("/")
+ARCHIVE_URL = os.getenv(
+    "SPOTIFLACD_ARCHIVE_TEST_URL", "http://sidecar-archive:8765"
+).rstrip("/")
+ARCHIVE_ROOT = Path(os.getenv("SPOTIFLACD_ARCHIVE_ROOT", "/archive-data"))
 TOKEN = os.getenv("SPOTIFLACD_TOKEN", "test-token")
 AUTH = {"Authorization": f"Bearer {TOKEN}"}
 
@@ -61,6 +67,7 @@ class SidecarEndToEndTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("utilities", provider_ids)
         mock = next(item for item in body["providers"] if item["id"] == "mock")
         self.assertTrue(mock["download_provider"])
+        self.assertEqual(body["storage_mode"], "cache")
 
     async def test_02_catalog_metadata(self) -> None:
         search = await self.client.get(
@@ -260,6 +267,86 @@ class SidecarEndToEndTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(unknown.status_code, 502)
         self.assertEqual(unknown.json()["error"]["code"], "download_failed")
         self.assertEqual((await self.client.get("/v1/sessions", headers=AUTH)).json(), [])
+
+
+class ArchiveEndToEndTests(unittest.IsolatedAsyncioTestCase):
+    """Exercise a real container running with storage_mode=archive."""
+
+    async def asyncSetUp(self) -> None:
+        self.client = httpx.AsyncClient(base_url=ARCHIVE_URL, timeout=60.0)
+        self.addAsyncCleanup(self.client.aclose)
+        response = await self.client.get("/v1/sessions", headers=AUTH)
+        if response.status_code == 200:
+            for session in response.json():
+                await self.client.delete(
+                    f"/v1/sessions/{session['session_id']}", headers=AUTH
+                )
+        self.archive_audio = ARCHIVE_ROOT / "archive"
+        existing = list(self.archive_audio.rglob("*.flac")) if self.archive_audio.exists() else []
+        for path in existing:
+            path.unlink()
+
+    async def test_archive_layout_index_and_reuse(self) -> None:
+        info = await self.client.get("/v1/info", headers=AUTH)
+        self.assertEqual(info.status_code, 200, info.text)
+        self.assertEqual(info.json()["storage_mode"], "archive")
+
+        created = await self.client.post(
+            "/v1/streams",
+            headers=AUTH,
+            json={"track_id": "mocktrack1", "quality": "lossless"},
+        )
+        self.assertEqual(created.status_code, 200, created.text)
+        session_id = created.json()["session_id"]
+        audio = await self.client.get(f"/v1/streams/{session_id}")
+        self.assertEqual(audio.status_code, 200)
+        self.assertTrue(audio.content.startswith(b"fLaC"))
+        deleted = await self.client.delete(
+            f"/v1/sessions/{session_id}", headers=AUTH
+        )
+        self.assertEqual(deleted.status_code, 204)
+
+        files = list(self.archive_audio.rglob("*.flac"))
+        self.assertEqual(len(files), 1)
+        archived = files[0]
+        relative = archived.relative_to(self.archive_audio)
+        self.assertEqual(relative.parts[0], "Mock Artist")
+        self.assertEqual(relative.parts[1], "Mock Album (2026)")
+        self.assertIn("[mocktrack1] [lossless]", archived.name)
+        self.assertFalse(list(self.archive_audio.rglob("metadata.json")))
+        self.assertFalse(any((ARCHIVE_ROOT / "cache").rglob("*.flac")))
+        original_bytes = archived.read_bytes()
+        original_mtime = archived.stat().st_mtime_ns
+
+        index_path = ARCHIVE_ROOT / "state" / "archive.sqlite3"
+        self.assertTrue(index_path.is_file())
+        with sqlite3.connect(f"file:{index_path}?mode=ro", uri=True) as connection:
+            row = connection.execute(
+                "SELECT relative_path, title, artists, album, status "
+                "FROM archive_entries WHERE track_id = ? AND quality = ?",
+                ("mocktrack1", "LOSSLESS"),
+            ).fetchone()
+        self.assertIsNotNone(row)
+        self.assertEqual(row[0], relative.as_posix())
+        self.assertEqual(row[1], "Test Tone")
+        self.assertEqual(row[2], "Mock Artist")
+        self.assertEqual(row[3], "Mock Album")
+        self.assertEqual(row[4], "ready")
+
+        replay = await self.client.post(
+            "/v1/streams",
+            headers=AUTH,
+            json={"track_id": "mocktrack1", "quality": "lossless"},
+        )
+        self.assertEqual(replay.status_code, 200, replay.text)
+        replay_id = replay.json()["session_id"]
+        replay_audio = await self.client.get(f"/v1/streams/{replay_id}")
+        self.assertEqual(replay_audio.content, original_bytes)
+        self.assertEqual(archived.read_bytes(), original_bytes)
+        self.assertEqual(archived.stat().st_mtime_ns, original_mtime)
+        await self.client.delete(f"/v1/sessions/{replay_id}", headers=AUTH)
+        self.assertEqual(len(list(self.archive_audio.rglob("*.flac"))), 1)
+        self.assertTrue(archived.is_file())
 
 
 if __name__ == "__main__":

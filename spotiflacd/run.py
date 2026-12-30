@@ -70,13 +70,35 @@ def load_options(path: Path) -> dict[str, object]:
     return data
 
 
+def _uses_addon_options(options_path: Path) -> bool | None:
+    source = os.getenv("SPOTIFLACD_CONFIG_SOURCE", "auto").strip().lower() or "auto"
+    if source == "env":
+        return False
+    if source == "addon":
+        return True if options_path.is_file() else None
+    if source != "auto":
+        return None
+    return options_path.is_file()
+
+
 def main() -> int:
     """Apply options, validate the token, and exec uvicorn."""
     options_path = Path(
         os.getenv("SPOTIFLACD_OPTIONS_FILE", str(DEFAULT_OPTIONS_FILE))
     )
-    using_addon_options = options_path.is_file()
-    apply_options(load_options(options_path), os.environ)
+    addon_options = _uses_addon_options(options_path)
+    if addon_options is None:
+        print(
+            "SPOTIFLACD_CONFIG_SOURCE must be auto, addon, or env; "
+            "addon mode also requires the options file.",
+            file=sys.stderr,
+        )
+        return 1
+    using_addon_options = addon_options
+    if using_addon_options:
+        apply_options(load_options(options_path), os.environ)
+        # Home Assistant installs always use the bounded track cache.
+        os.environ["SPOTIFLACD_STORAGE_MODE"] = "cache"
 
     token = os.getenv("SPOTIFLACD_TOKEN", "").strip()
     if not token:

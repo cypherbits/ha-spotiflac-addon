@@ -12,6 +12,7 @@ import yaml
 ROOT = Path(__file__).resolve().parents[1]
 ADDON_DIR = ROOT / "spotiflacd"
 CONFIG_PATH = ADDON_DIR / "config.yaml"
+COMPOSE_PATH = ROOT / "compose.yaml"
 PACKAGE_INIT = ADDON_DIR / "spotiflacd" / "__init__.py"
 EXPECTED_IMAGE = "ghcr.io/cypherbits/ha-spotiflac-addon"
 REQUIRED_CONFIG_KEYS = {
@@ -66,6 +67,31 @@ def main() -> int:
             errors.append(f"options without schema entries: {missing_schema}")
         if missing_options:
             errors.append(f"schema entries without options defaults: {missing_options}")
+
+    try:
+        compose = yaml.safe_load(COMPOSE_PATH.read_text(encoding="utf-8"))
+    except OSError as exc:
+        errors.append(f"compose.yaml could not be read: {exc}")
+        compose = {}
+    services = compose.get("services") if isinstance(compose, dict) else {}
+    service = services.get("spotiflacd") if isinstance(services, dict) else None
+    if not isinstance(service, dict):
+        errors.append("compose.yaml must define the spotiflacd service")
+    else:
+        environment = service.get("environment") or {}
+        if environment.get("SPOTIFLACD_CONFIG_SOURCE") != "env":
+            errors.append("compose spotiflacd must force SPOTIFLACD_CONFIG_SOURCE=env")
+        mode = str(environment.get("SPOTIFLACD_STORAGE_MODE", ""))
+        if ":-archive" not in mode:
+            errors.append("compose spotiflacd must default to archive storage mode")
+        volumes = service.get("volumes") or []
+        if not any(
+            isinstance(item, str) and item.endswith(":/data")
+            for item in volumes
+        ):
+            errors.append("compose spotiflacd must bind a host folder at /data")
+        if "volumes" in compose:
+            errors.append("compose.yaml must not declare a named /data volume")
 
     version = str(config.get("version", ""))
     package_version = _package_version()

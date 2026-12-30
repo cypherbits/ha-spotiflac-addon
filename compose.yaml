@@ -8,6 +8,8 @@ services:
     ports:
       - "${SPOTIFLACD_HOST_PORT:-8765}:8765"
     environment:
+      SPOTIFLACD_CONFIG_SOURCE: env
+      SPOTIFLACD_STORAGE_MODE: ${SPOTIFLACD_STORAGE_MODE:-archive}
       SPOTIFLACD_TOKEN: ${SPOTIFLACD_TOKEN:?set SPOTIFLACD_TOKEN in .env or the stack environment}
       SPOTIFLACD_SERVICES: ${SPOTIFLACD_SERVICES:-ext:qobuz-web,ext:tidal-web,ext:deezer,ext:amazon,ext:apple-music,ext:beatport}
       SPOTIFLACD_SESSION_TTL_SECONDS: ${SPOTIFLACD_SESSION_TTL_SECONDS:-900}
@@ -29,7 +31,4 @@ services:
       PUID: ${PUID:-1000}
       PGID: ${PGID:-1000}
     volumes:
-      - spotiflac-data:/data
-
-volumes:
-  spotiflac-data:
+      - ${SPOTIFLACD_DATA_PATH:-./spotiflac-data}:/data

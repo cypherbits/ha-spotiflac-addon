@@ -4,6 +4,7 @@
 !.env.example
 .data/
 data/
+spotiflac-data/
 downloads/
 *.log
 

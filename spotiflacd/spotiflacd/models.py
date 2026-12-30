@@ -122,6 +122,7 @@ class InfoOut(BaseModel):
     hi_res_quality: str
     max_sessions: int
     session_ttl_seconds: int
+    storage_mode: str = "cache"
 
 
 class ErrorBody(BaseModel):

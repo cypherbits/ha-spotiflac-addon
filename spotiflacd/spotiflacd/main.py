@@ -129,7 +129,9 @@ def create_app(
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         resolved_engine = engine or MornyeEngine(resolved_settings)
         resolved_metadata = metadata or MetadataService()
-        sessions = SessionManager(resolved_settings, resolved_engine)
+        sessions = SessionManager(
+            resolved_settings, resolved_engine, metadata=resolved_metadata
+        )
         app.state.services = _Services(
             resolved_settings, resolved_engine, resolved_metadata, sessions
         )
@@ -210,6 +212,7 @@ def create_app(
             hi_res_quality=services.settings.hi_res_quality,
             max_sessions=services.settings.max_sessions,
             session_ttl_seconds=services.settings.session_ttl_seconds,
+            storage_mode=services.settings.storage_mode,
         )
 
     @app.get(

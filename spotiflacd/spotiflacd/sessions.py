@@ -11,16 +11,19 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
-from .cache import CacheEntry, TrackCache
+from .archive import ArchiveStore
+from .cache import TrackCache
 from .config import Settings
 from .engine import MornyeEngine
 from .errors import SessionBusyError, SessionCapacityError, SessionNotFoundError
-from .metadata import clean_spotify_id
-from .models import AudioFormatOut
+from .metadata import MetadataService, clean_spotify_id
+from .models import AudioFormatOut, TrackOut
+from .storage import StoredEntry
 
 LOGGER = logging.getLogger(__name__)
 
 _WAIT_POLL_SECONDS = 0.1
+_ARCHIVE_METADATA_TIMEOUT_SECONDS = 10
 
 _LOSSLESS_CODECS = {
     "flac",
@@ -67,18 +70,24 @@ class SessionManager:
         settings: Settings,
         engine: MornyeEngine,
         *,
+        metadata: MetadataService | None = None,
         clock: Callable[[], float] = time.time,
         id_factory: Callable[[], str] | None = None,
     ) -> None:
         self.settings = settings
         self.engine = engine
+        self.metadata = metadata
         self._clock = clock
         self._id_factory = id_factory or (lambda: secrets.token_urlsafe(24))
         self._semaphore = asyncio.Semaphore(settings.max_sessions)
         self._sessions: dict[str, Session] = {}
         self._key_locks: dict[str, asyncio.Lock] = {}
+        archive_mode = settings.storage_mode == "archive"
+        self.archive = ArchiveStore(settings, clock=clock) if archive_mode else None
         self.cache = (
-            TrackCache(settings, clock=clock) if settings.cache_enabled else None
+            TrackCache(settings, clock=clock)
+            if not archive_mode and settings.cache_enabled
+            else None
         )
 
     @property
@@ -96,7 +105,9 @@ class SessionManager:
         removed = await asyncio.to_thread(self._remove_orphans_sync)
         if removed:
             LOGGER.info("Removed %d orphaned session directories", removed)
-        if self.cache is not None:
+        if self.archive is not None:
+            await asyncio.to_thread(self.archive.prepare)
+        elif self.cache is not None:
             removed_cache = await asyncio.to_thread(self.cache.prepare)
             if removed_cache:
                 LOGGER.info("Removed %d expired or oversized cache entries", removed_cache)
@@ -133,16 +144,20 @@ class SessionManager:
         session_dir: Path | None = None
         try:
             async with self._key_lock(f"{cleaned}:{quality_tier}"):
-                cached = (
-                    await asyncio.to_thread(self.cache.get, cleaned, quality_tier)
-                    if self.cache is not None
-                    else None
-                )
-                if cached is not None:
+                stored = None
+                if self.cache is not None:
+                    stored = await asyncio.to_thread(
+                        self.cache.get, cleaned, quality_tier
+                    )
+                elif self.archive is not None:
+                    stored = await asyncio.to_thread(
+                        self.archive.get, cleaned, quality_tier
+                    )
+                if stored is not None:
                     session = self._make_session(
                         session_id,
                         cleaned,
-                        cached,
+                        stored,
                         directory=None,
                         cached=True,
                     )
@@ -186,9 +201,35 @@ class SessionManager:
                         size_bytes = entry.size_bytes
                         session_directory = None
                         await asyncio.to_thread(shutil.rmtree, session_dir, True)
-                elif self.cache is not None:
+                elif self.archive is not None and _is_lossless(outcome.audio_format):
+                    try:
+                        track_info = await self._archive_track_info(cleaned)
+                        entry = await asyncio.to_thread(
+                            self.archive.put,
+                            cleaned,
+                            quality_tier,
+                            outcome.file_path,
+                            provider=outcome.provider,
+                            audio_format=outcome.audio_format,
+                            duration_ms=outcome.duration_ms,
+                            size_bytes=outcome.size_bytes,
+                            track=track_info,
+                        )
+                    except Exception as exc:  # noqa: BLE001 - archive must not break playback
+                        LOGGER.warning(
+                            "Could not store completed track in archive: %s", exc
+                        )
+                    else:
+                        file_path = entry.file_path
+                        provider = entry.provider
+                        audio_format = entry.audio_format
+                        duration_ms = entry.duration_ms
+                        size_bytes = entry.size_bytes
+                        session_directory = None
+                        await asyncio.to_thread(shutil.rmtree, session_dir, True)
+                elif self.archive is not None or self.cache is not None:
                     LOGGER.info(
-                        "Not caching track %s: codec %s is not lossless",
+                        "Not persisting track %s: codec %s is not lossless",
                         cleaned,
                         outcome.audio_format.codec,
                     )
@@ -215,11 +256,29 @@ class SessionManager:
         self._log_ready(session)
         return session
 
+    async def _archive_track_info(self, track_id: str) -> TrackOut | None:
+        if self.metadata is None:
+            return None
+        try:
+            return await asyncio.wait_for(
+                self.metadata.track(track_id),
+                timeout=_ARCHIVE_METADATA_TIMEOUT_SECONDS,
+            )
+        except Exception as exc:  # noqa: BLE001 - fallback names keep playback working
+            detail = str(exc).strip() or type(exc).__name__
+            LOGGER.warning(
+                "Could not resolve metadata for archived track %s; "
+                "using fallback names: %s",
+                track_id,
+                detail,
+            )
+            return None
+
     def _make_session(
         self,
         session_id: str,
         track_id: str,
-        entry: CacheEntry,
+        entry: StoredEntry,
         *,
         directory: Path | None,
         cached: bool,
@@ -241,7 +300,7 @@ class SessionManager:
 
     @staticmethod
     def _log_ready(session: Session) -> None:
-        suffix = " (cache hit)" if session.cached else ""
+        suffix = " (stored entry reused)" if session.cached else ""
         LOGGER.info(
             "Session %s ready%s: track=%s provider=%s codec=%s duration_ms=%d size=%d",
             session.session_id,
@@ -330,12 +389,12 @@ class SessionManager:
         LOGGER.info(
             "Session %s closed%s",
             session_id,
-            " (cached file retained)" if session.directory is None else "",
+            " (stored file retained)" if session.directory is None else "",
         )
 
     async def cleanup_cache(self) -> int:
         """Remove expired or oversized cached tracks, sparing active sessions."""
-        if self.cache is None:
+        if self.archive is not None or self.cache is None:
             return 0
         protected = {
             session.file_path.resolve()

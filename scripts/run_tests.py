@@ -33,7 +33,10 @@ def main() -> int:
         compose("Clean previous test containers", ["down", "-v", "--remove-orphans"], check=False)
         if not skip_build:
             compose("Build test images", ["build"])
-        compose("Start mock registry and sidecar", ["up", "-d", "mock-registry", "sidecar"])
+        compose(
+            "Start mock registry and sidecars",
+            ["up", "-d", "mock-registry", "sidecar", "sidecar-archive"],
+        )
         compose("Sidecar unit tests", ["run", "--rm", "--no-deps", "sidecar-unit"])
         compose("Entrypoint root-only options test", ["run", "--rm", "--no-deps", "entrypoint-test"])
         compose("Sidecar end-to-end tests", ["run", "--rm", "--no-deps", "e2e"])

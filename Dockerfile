@@ -10,10 +10,12 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     SPOTIFLACD_DATA_DIR=/data/mornye \
     SPOTIFLACD_TEMP_DIR=/data/tmp \
     SPOTIFLACD_CACHE_DIR=/data/cache \
+    SPOTIFLACD_ARCHIVE_DIR=/data/archive \
+    SPOTIFLACD_ARCHIVE_INDEX=/data/state/archive.sqlite3 \
     SPOTIFLACD_HOST=0.0.0.0 \
     SPOTIFLACD_PORT=8765
 
-RUN mkdir -p /opt/spotiflacd /data/mornye /data/tmp /data/cache \
+RUN mkdir -p /opt/spotiflacd /data/mornye /data/tmp /data/cache /data/archive /data/state \
     && chown -R mornye:mornye /data /opt/spotiflacd
 
 COPY spotiflacd/spotiflacd /opt/spotiflacd/spotiflacd

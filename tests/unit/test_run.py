@@ -185,7 +185,90 @@ class RunEntrypointTests(unittest.TestCase):
                 self.assertEqual(run.main(), 0)
                 self.assertEqual(os.environ["SPOTIFLACD_TOKEN"], "from-options")
                 self.assertEqual(os.environ["SPOTIFLACD_MAX_SESSIONS"], "3")
+                self.assertEqual(os.environ["SPOTIFLACD_STORAGE_MODE"], "cache")
                 execv.assert_called_once()
+
+    def test_addon_mode_forces_cache_even_if_environment_says_archive(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            options = Path(tmp) / "options.json"
+            options.write_text(
+                json.dumps(
+                    {
+                        "token": "from-options",
+                        "public_url": "http://192.168.1.100:8765",
+                    }
+                ),
+                encoding="utf-8",
+            )
+            env = {
+                "SPOTIFLACD_OPTIONS_FILE": str(options),
+                "SPOTIFLACD_STORAGE_MODE": "archive",
+            }
+            with (
+                patch.dict(os.environ, env, clear=True),
+                patch.object(run.os, "execv") as execv,
+            ):
+                self.assertEqual(run.main(), 0)
+                self.assertEqual(os.environ["SPOTIFLACD_STORAGE_MODE"], "cache")
+                execv.assert_called_once()
+
+    def test_environment_source_ignores_restored_addon_options(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            options = Path(tmp) / "options.json"
+            options.write_text(
+                json.dumps(
+                    {
+                        "token": "stale-options-token",
+                        "max_sessions": 1,
+                    }
+                ),
+                encoding="utf-8",
+            )
+            env = {
+                "SPOTIFLACD_OPTIONS_FILE": str(options),
+                "SPOTIFLACD_CONFIG_SOURCE": "env",
+                "SPOTIFLACD_TOKEN": "compose-token",
+                "SPOTIFLACD_STORAGE_MODE": "archive",
+            }
+            with (
+                patch.dict(os.environ, env, clear=True),
+                patch.object(run.os, "execv") as execv,
+            ):
+                self.assertEqual(run.main(), 0)
+                self.assertEqual(os.environ["SPOTIFLACD_TOKEN"], "compose-token")
+                self.assertEqual(os.environ["SPOTIFLACD_STORAGE_MODE"], "archive")
+                self.assertNotIn("SPOTIFLACD_MAX_SESSIONS", os.environ)
+                execv.assert_called_once()
+
+    def test_invalid_config_source_fails(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            env = {
+                "SPOTIFLACD_OPTIONS_FILE": str(Path(tmp) / "missing.json"),
+                "SPOTIFLACD_CONFIG_SOURCE": "bogus",
+                "SPOTIFLACD_TOKEN": "secret",
+            }
+            with (
+                patch.dict(os.environ, env, clear=True),
+                patch("sys.stderr"),
+                patch.object(run.os, "execv") as execv,
+            ):
+                self.assertEqual(run.main(), 1)
+                execv.assert_not_called()
+
+    def test_explicit_addon_source_requires_options_file(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            env = {
+                "SPOTIFLACD_OPTIONS_FILE": str(Path(tmp) / "missing.json"),
+                "SPOTIFLACD_CONFIG_SOURCE": "addon",
+                "SPOTIFLACD_TOKEN": "secret",
+            }
+            with (
+                patch.dict(os.environ, env, clear=True),
+                patch("sys.stderr"),
+                patch.object(run.os, "execv") as execv,
+            ):
+                self.assertEqual(run.main(), 1)
+                execv.assert_not_called()
 
 
 if __name__ == "__main__":

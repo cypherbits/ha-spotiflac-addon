@@ -13,12 +13,14 @@ python scripts/validate_release.py
 Result:
 
 ```text
-Release validation passed: version 0.3.3, tag not set
+Release validation passed: version 0.4.0, tag not set
 ```
 
 The validator checks `repository.yaml`, the add-on `config.yaml` required
 fields, the GHCR image name, slug, architectures, port mapping, option/schema
-parity, package version, changelog section, and optional release tag match.
+parity, package version, changelog section, optional release tag match, and
+the Compose defaults (environment config source, archive mode, host bind
+mount, and no named `/data` volume).
 
 ## Automated Docker suite
 
@@ -32,17 +34,17 @@ Result:
 
 ```text
 ==> Validate add-on and release metadata
-Release validation passed: version 0.3.3, tag not set
+Release validation passed: version 0.4.0, tag not set
 ==> Clean previous test containers
 ==> Build test images
-==> Start mock registry and sidecar
+==> Start mock registry and sidecars
 ==> Sidecar unit tests
-Ran 45 tests in 0.448s
+Ran 66 tests in 0.518s
 OK
 ==> Entrypoint root-only options test
 Entrypoint read root-only options and started successfully.
 ==> Sidecar end-to-end tests
-Ran 5 tests in 0.817s
+Ran 6 tests in 1.065s
 OK
 ==> Stop and remove test containers
 All test suites passed.
@@ -54,15 +56,40 @@ The suite runs against Mornye 2.4.7, pinned as:
 ghcr.io/mornyeapp/mornye-python:2.4.7@sha256:da3c3d0975bdd59f3bf69dd787e7dc310111527b4a1a2c38be164345970f515b
 ```
 
-The container under test uses the shared entrypoint and a mounted
-`/data/options.json`, matching the Home Assistant add-on path. The tests cover
-authentication, metadata endpoints, Range/HEAD, capacity, expiry, cancellation
-cleanup, stale-directory cleanup, ffprobe normalization, option mapping,
+The cache container uses the shared entrypoint and a mounted
+`/data/options.json`, matching the Home Assistant add-on path. A second
+container uses environment-only configuration with `storage_mode=archive`
+and a separate data volume. The tests cover authentication, metadata
+endpoints, Range/HEAD, capacity, expiry, cancellation cleanup, stale-directory
+cleanup, ffprobe normalization, option mapping, config-source selection,
 environment mode, token validation, log level parsing and validation,
 root-only options handling, browser solver patch idempotency, persistent cache
 reuse, quality-specific cache keys, corrupt-cache recovery, TTL and
-least-recently-used size eviction, real Mornye extension installation, real
-download, `ffprobe`, `ffmpeg -ss` seeking, and HTTP ranges.
+least-recently-used size eviction, archive paths and SQLite index, archive
+quarantine and recovery, real Mornye extension installation, real download,
+`ffprobe`, `ffmpeg -ss` seeking, and HTTP ranges.
+
+## Archive storage mode (0.4.0)
+
+Version `0.4.0` adds `SPOTIFLACD_STORAGE_MODE=archive`. Docker Compose selects
+it by default and mounts `${SPOTIFLACD_DATA_PATH:-./spotiflac-data}` at
+`/data`; the Home Assistant add-on always forces `cache` mode. Tests verify:
+
+- readable `Artist/Album (Year)/Track [id] [quality].flac` paths, including
+  multidisc albums, sanitized names, quality variants, and fallback names;
+- the SQLite index lives under `/data/state` and stores relative paths plus
+  display metadata, without `metadata.json` files inside the archive;
+- replay and restart reuse the archived file without downloading it again;
+- TTL and size cleanup never remove archive entries;
+- corrupt files are quarantined instead of deleted before a replacement;
+- missing files keep their index rows and existing orphan files are never
+  overwritten;
+- pending writes recover after a simulated crash, and moving the archive root
+  does not break relative index paths;
+- the real archive container produces the readable tree and index, and a
+  replay leaves the archived file bytes and modification time unchanged;
+- Home Assistant options force cache mode, while Compose's environment source
+  ignores a restored add-on `options.json`.
 
 ## Sidecar API additions (0.3.3)
 

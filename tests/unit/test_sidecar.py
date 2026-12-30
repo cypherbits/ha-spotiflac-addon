@@ -202,6 +202,7 @@ class SidecarTestCase(unittest.IsolatedAsyncioTestCase):
         body = allowed.json()
         self.assertEqual(body["version"], __version__)
         self.assertEqual(body["max_sessions"], 2)
+        self.assertEqual(body["storage_mode"], "cache")
 
     async def test_metadata_endpoints(self) -> None:
         search = await self.client.get("/v1/search?q=tone&limit=5", headers=self.auth)

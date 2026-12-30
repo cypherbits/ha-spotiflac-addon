@@ -9,12 +9,12 @@ import re
 import shutil
 import time
 from collections.abc import Callable
-from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
 from .config import Settings
 from .models import AudioFormatOut
+from .storage import StoredEntry
 
 LOGGER = logging.getLogger(__name__)
 
@@ -26,17 +26,6 @@ def _safe_key(value: str, *, lower: bool = False) -> str:
     text = value.strip().lower() if lower else value.strip()
     key = _SAFE_KEY.sub("_", text).strip(".")
     return key or "_"
-
-
-@dataclass(frozen=True)
-class CacheEntry:
-    """A cached audio file and the metadata needed to serve it."""
-
-    file_path: Path
-    provider: str
-    audio_format: AudioFormatOut
-    duration_ms: int
-    size_bytes: int
 
 
 class TrackCache:
@@ -81,7 +70,7 @@ class TrackCache:
 
     def _read_entry(
         self, entry_dir: Path
-    ) -> tuple[dict[str, Any], CacheEntry] | None:
+    ) -> tuple[dict[str, Any], StoredEntry] | None:
         metadata_path = self._metadata_path(entry_dir)
         try:
             metadata = json.loads(metadata_path.read_text(encoding="utf-8"))
@@ -95,7 +84,7 @@ class TrackCache:
             size_bytes = int(metadata["size_bytes"])
             if file_path.stat().st_size != size_bytes:
                 raise ValueError("cached file size does not match metadata")
-            entry = CacheEntry(
+            entry = StoredEntry(
                 file_path=file_path,
                 provider=str(metadata.get("provider") or "cache"),
                 audio_format=AudioFormatOut.model_validate(metadata["audio_format"]),
@@ -107,7 +96,7 @@ class TrackCache:
             self._remove_entry(entry_dir)
             return None
 
-    def get(self, track_id: str, quality: str) -> CacheEntry | None:
+    def get(self, track_id: str, quality: str) -> StoredEntry | None:
         """Return a valid cached entry and refresh its access time."""
         if not self.settings.cache_enabled:
             return None
@@ -133,7 +122,7 @@ class TrackCache:
         audio_format: AudioFormatOut,
         duration_ms: int,
         size_bytes: int,
-    ) -> CacheEntry:
+    ) -> StoredEntry:
         """Move a completed download into the cache and persist its metadata."""
         entry_dir = self._entry_dir(track_id, quality)
         self._remove_entry(entry_dir)
@@ -167,7 +156,7 @@ class TrackCache:
                 shutil.move(str(target), str(file_path))
             self._remove_entry(entry_dir)
             raise
-        return CacheEntry(
+        return StoredEntry(
             file_path=target,
             provider=provider,
             audio_format=audio_format,

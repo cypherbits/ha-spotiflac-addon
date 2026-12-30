@@ -71,6 +71,9 @@ The add-on publishes port `8765` on the Home Assistant host. Use a static IP
 or a DHCP reservation for Home Assistant so the URL stays stable. Do not
 expose this port directly to the internet.
 
+The Home Assistant add-on always uses the bounded **cache** storage mode.
+Permanent readable archives are a Docker Compose feature.
+
 ### Add-on options
 
 | Option | Default | Purpose |
@@ -106,10 +109,10 @@ The generic image is published at:
 
 ```text
 ghcr.io/cypherbits/ha-spotiflac-addon:latest
-ghcr.io/cypherbits/ha-spotiflac-addon:0.3.3
+ghcr.io/cypherbits/ha-spotiflac-addon:0.4.0
 ```
 
-Use a pinned version such as `0.3.3` in production.
+Use a pinned version such as `0.4.0` in production.
 
 ### Docker Compose
 
@@ -122,9 +125,17 @@ docker compose logs -f spotiflacd
 ```
 
 The Compose file publishes `${SPOTIFLACD_HOST_PORT:-8765}:8765`, mounts the
-named volume `spotiflac-data` at `/data`, and passes all settings as
-environment variables. `build: .` is included so `docker compose up --build`
-also works from a checkout; pulled releases do not need it.
+host folder `${SPOTIFLACD_DATA_PATH:-./spotiflac-data}` at `/data`, and passes
+all settings as environment variables. Compose defaults to the permanent,
+human-readable **archive** mode. `build: .` is included so
+`docker compose up --build` also works from a checkout; pulled releases do not
+need it.
+
+The host folder holds the archive, the SQLite index, temporary sessions, and
+Mornye state. Back it up if you want to preserve the archive and its index.
+Make sure it is writable by `PUID:PGID` (default `1000:1000`). For an existing
+named-volume installation, stop the container, copy the volume contents into
+the host folder, set ownership, and start again with the bind mount.
 
 ### Portainer
 
@@ -144,6 +155,9 @@ Then deploy. No build step or local source is required.
 | `SPOTIFLACD_TOKEN` | required | Bearer token shared with the Music Assistant provider |
 | `SPOTIFLACD_HOST_PORT` | `8765` | Host port mapped to container port `8765` by the example Compose file |
 | `SPOTIFLACD_IMAGE_TAG` | `latest` | Image tag used by the example Compose file |
+| `SPOTIFLACD_DATA_PATH` | `./spotiflac-data` | Host folder mounted at `/data` by the example Compose file |
+| `SPOTIFLACD_STORAGE_MODE` | `archive` in Compose | `archive` keeps readable files permanently; `cache` uses the bounded TTL/LRU cache |
+| `SPOTIFLACD_CONFIG_SOURCE` | `env` in Compose | `env` ignores a restored add-on `options.json`; add-on mode forces `cache` |
 | `SPOTIFLACD_SERVICES` | `ext:qobuz-web,ext:tidal-web,ext:deezer,ext:amazon,ext:apple-music,ext:beatport` | Mornye services in priority order |
 | `SPOTIFLACD_SESSION_TTL_SECONDS` | `900` | Idle session lifetime |
 | `SPOTIFLACD_MAX_SESSIONS` | `2` | Maximum concurrent sessions |
@@ -151,9 +165,11 @@ Then deploy. No build step or local source is required.
 | `SPOTIFLACD_DOWNLOAD_TIMEOUT_SECONDS` | `300` | Per-track download timeout |
 | `SPOTIFLACD_CLEANUP_INTERVAL_SECONDS` | `60` | Cleanup interval |
 | `SPOTIFLACD_MORNYE_LOG_LEVEL` | `warning` | Mornye/provider log detail: `debug`, `info`, `warning`, or `error` |
-| `SPOTIFLACD_CACHE_ENABLED` | `true` | Keep completed downloads under `/data/cache` |
-| `SPOTIFLACD_CACHE_TTL_DAYS` | `30` | Days since last access before a cached track is removed |
-| `SPOTIFLACD_CACHE_MAX_GB` | `20` | Maximum cache size in GiB |
+| `SPOTIFLACD_CACHE_ENABLED` | `true` | Cache-mode only: enable the bounded `/data/cache` store |
+| `SPOTIFLACD_CACHE_TTL_DAYS` | `30` | Cache-mode only: days since last access before removal |
+| `SPOTIFLACD_CACHE_MAX_GB` | `20` | Cache-mode only: maximum cache size in GiB |
+| `SPOTIFLACD_ARCHIVE_DIR` | `/data/archive` | Archive root (inside the container) |
+| `SPOTIFLACD_ARCHIVE_INDEX` | `/data/state/archive.sqlite3` | SQLite index kept outside the readable archive |
 | `SPOTIFLACD_SYNC_EXTENSIONS` | `true` | Sync registry extensions at startup |
 | `SPOTIFLACD_LOSSLESS_QUALITY` | `LOSSLESS` | Lossless quality tier |
 | `SPOTIFLACD_HI_RES_QUALITY` | `HI_RES_LOSSLESS` | Hi-Res quality tier |
@@ -186,21 +202,54 @@ For a sidecar on another machine:
   sidecar so returned audio session URLs use the reachable address.
 - The bearer token must not travel over plain HTTP on an untrusted network.
 
-## Persistent track cache
+## Storage modes
+
+Completed lossless downloads are persisted according to
+`SPOTIFLACD_STORAGE_MODE`. Sessions in `/data/tmp` remain temporary and are
+removed after playback or idle expiry; serving a session refreshes its idle
+TTL, and an active stream is protected from cleanup. Lossy fallback results
+are never persisted for lossless or Hi-Res requests.
+
+### Archive mode (Docker Compose default)
+
+Audio is stored permanently in a readable tree:
+
+```text
+/data/archive/
+  <Artist>/
+    <Album> (<Year>)/
+      01 - <Title> [<track_id>] [<quality>].flac
+/data/state/archive.sqlite3
+```
+
+The SQLite index maps `(track_id, quality)` to the relative file path and
+stores display metadata. `GET /v1/info` reports `storage_mode: "archive"`.
+Multidisc albums use a `Disc N` folder. Missing metadata falls back to
+`Unknown Artist` / `Unknown Album` / `Unknown Title`, and unsafe names are
+sanitized. The `[track_id]` and `[quality]` suffixes keep files unique and
+make the quality variant visible.
+
+Archive entries are never deleted automatically by TTL, size limits, session
+cleanup, or startup. A file that becomes invalid is kept; a later successful
+download moves the invalid copy to `/data/state/quarantine` before replacing
+it at the readable path. The index is separate from the audio tree, so backup
+both `/data/archive` and `/data/state/archive.sqlite3`. Do not rename or move
+archived files manually; the sidecar resolves them through the index.
+
+### Cache mode (Home Assistant add-on)
 
 Completed downloads are moved to `/data/cache/<track_id>/<quality>/` and
 reused on later plays. A cache hit creates a new playback session without
 calling Mornye again. The cache key includes the quality tier, so a lossless
 download is not reused for a Hi-Res request.
 
-Sessions in `/data/tmp` are still temporary and are removed after playback or
-idle expiry. Serving a session refreshes its idle TTL, and an active audio
-stream is protected from expiry and cleanup. Cached files are retained until
-`cache_ttl_days` pass without access or until the cache exceeds
-`cache_max_gb`; in that case the least recently used tracks are removed first.
-Files referenced by active sessions are protected from cleanup. Corrupt or
-incomplete cache entries are ignored and downloaded again, and lossy fallback
-results are never cached for lossless or Hi-Res requests.
+Cached files are retained until `cache_ttl_days` pass without access or until
+the cache exceeds `cache_max_gb`; in that case the least recently used tracks
+are removed first. Files referenced by active sessions are protected from
+cleanup. Corrupt or incomplete cache entries are ignored and downloaded again.
+
+To select cache mode in Docker Compose, set `SPOTIFLACD_STORAGE_MODE=cache` in
+`.env`. The Home Assistant add-on always forces cache mode.
 
 ## Releases
 
@@ -231,14 +280,18 @@ The suite:
 - validates add-on metadata and version consistency;
 - builds the real container image and starts it with a Home Assistant-style
   `/data/options.json`;
-- runs 45 unit tests covering auth, metadata routes, Range/HEAD parsing,
+- runs 66 unit tests covering auth, metadata routes, Range/HEAD parsing,
   session capacity, idle expiry, active-stream protection, cancelled waits,
   cancellation cleanup, ffprobe normalization, log level parsing, the browser
-  WebGL compatibility patch, the persistent cache, and the shared entrypoint;
+  WebGL compatibility patch, the persistent cache, archive paths and index,
+  quarantine, crash recovery, config source selection, and the shared
+  entrypoint;
 - verifies that the entrypoint starts with a root-only, mode `0600`
   `/data/options.json`, matching Home Assistant;
-- runs 5 end-to-end tests against a real Mornye runtime, mock registry, real
-  download, HTTP ranges, and `ffmpeg -ss` seeking.
+- runs 6 end-to-end tests against a real Mornye runtime and mock registry for
+  cache and archive containers, including real download, HTTP ranges,
+  `ffmpeg -ss` seeking, readable archive layout, SQLite entries, and replay
+  without rewriting the archived file.
 
 See [`docs/VERIFICATION.md`](docs/VERIFICATION.md) for recorded results.
 
@@ -265,10 +318,10 @@ repository.yaml                Home Assistant add-on repository metadata
 
 - **Buffered playback:** the sidecar downloads the complete track before
   serving it.
-- **Bounded storage:** playback sessions are temporary and deleted after
-  playback or expiry. Completed lossless downloads may be retained in the
-  persistent cache under `/data/cache` until `cache_ttl_days` or
-  `cache_max_gb` limits remove them, unless caching is disabled.
+- **Storage growth:** playback sessions are temporary and deleted after
+  playback or expiry. Cache mode is bounded by `cache_ttl_days` and
+  `cache_max_gb`. Archive mode retains lossless downloads permanently and has
+  no automatic size limit, so monitor the host folder's free space.
 - **No public exposure by default:** run on a trusted LAN or VPN. Use TLS for
   any remote access.
 - **Extension-dependent:** metadata and download quality depend on the

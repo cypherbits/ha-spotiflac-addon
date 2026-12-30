@@ -22,6 +22,7 @@ DEFAULT_SERVICES = (
     "ext:apple-music",
     "ext:beatport",
 )
+STORAGE_MODES = {"cache", "archive"}
 
 
 def _env_bool(name: str, default: bool) -> bool:
@@ -60,6 +61,15 @@ def _env_log_level(name: str, default: str = "warning") -> int:
     return LOG_LEVELS[value]
 
 
+def _env_storage_mode() -> str:
+    raw = os.getenv("SPOTIFLACD_STORAGE_MODE", "cache")
+    value = raw.strip().lower() or "cache"
+    if value not in STORAGE_MODES:
+        allowed = ", ".join(sorted(STORAGE_MODES))
+        raise ValueError(f"SPOTIFLACD_STORAGE_MODE must be one of: {allowed}")
+    return value
+
+
 def _env_services() -> tuple[str, ...]:
     raw = os.getenv("SPOTIFLACD_SERVICES")
     if raw is None:
@@ -90,6 +100,9 @@ class Settings:
     cache_dir: Path = Path("/data/cache")
     cache_ttl_days: int = 30
     cache_max_gb: float = 20.0
+    storage_mode: str = "cache"
+    archive_dir: Path = Path("/data/archive")
+    archive_index: Path = Path("/data/state/archive.sqlite3")
 
     @classmethod
     def from_env(cls) -> Settings:
@@ -123,6 +136,13 @@ class Settings:
             cache_dir=Path(os.getenv("SPOTIFLACD_CACHE_DIR", "/data/cache")),
             cache_ttl_days=_env_int("SPOTIFLACD_CACHE_TTL_DAYS", 30, 1),
             cache_max_gb=_env_float("SPOTIFLACD_CACHE_MAX_GB", 20.0, 0.1),
+            storage_mode=_env_storage_mode(),
+            archive_dir=Path(os.getenv("SPOTIFLACD_ARCHIVE_DIR", "/data/archive")),
+            archive_index=Path(
+                os.getenv(
+                    "SPOTIFLACD_ARCHIVE_INDEX", "/data/state/archive.sqlite3"
+                )
+            ),
         )
 
     def quality_for(self, requested: str | None) -> str:
