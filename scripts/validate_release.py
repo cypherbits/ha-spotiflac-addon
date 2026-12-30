@@ -82,7 +82,7 @@ def main() -> int:
     for arg in sys.argv[1:]:
         if arg.startswith("--tag="):
             tag = arg.split("=", 1)[1]
-    if not tag:
+    if not tag and __import__("os").environ.get("GITHUB_REF_TYPE") == "tag":
         tag = __import__("os").environ.get("GITHUB_REF_NAME", "")
     if tag:
         normalized = tag.removeprefix("v")
