@@ -7,7 +7,7 @@ import logging
 import mimetypes
 import re
 import secrets
-from collections.abc import AsyncIterator, Iterator
+from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager, suppress
 from typing import Any
 
@@ -341,16 +341,26 @@ def _parse_range(header: str, size: int) -> tuple[int, int]:
     return start, min(end, size - 1)
 
 
-def _iter_file(path: Any, start: int, length: int) -> Iterator[bytes]:
-    remaining = length
-    with path.open("rb") as handle:
-        handle.seek(start)
+def _open_file(path: Any, start: int) -> Any:
+    handle = path.open("rb")
+    handle.seek(start)
+    return handle
+
+
+async def _iter_file(path: Any, start: int, length: int) -> AsyncIterator[bytes]:
+    handle = await asyncio.to_thread(_open_file, path, start)
+    try:
+        remaining = length
         while remaining > 0:
-            chunk = handle.read(min(_CHUNK_SIZE, remaining))
+            chunk = await asyncio.to_thread(
+                handle.read, min(_CHUNK_SIZE, remaining)
+            )
             if not chunk:
                 break
             remaining -= len(chunk)
             yield chunk
+    finally:
+        await asyncio.to_thread(handle.close)
 
 
 async def _serve_session(request: Request, session_id: str, *, head: bool) -> Response:
@@ -386,11 +396,21 @@ async def _serve_session(request: Request, session_id: str, *, head: bool) -> Re
     }
     if status_code == 206:
         headers["Content-Range"] = f"bytes {start}-{end}/{size}"
+    sessions.touch(session)
     session.requests += 1
     if head:
         return Response(status_code=status_code, headers=headers, media_type=media_type)
+    sessions.begin_stream(session)
+
+    async def stream_body() -> AsyncIterator[bytes]:
+        try:
+            async for chunk in _iter_file(session.file_path, start, length):
+                yield chunk
+        finally:
+            sessions.end_stream(session)
+
     return StreamingResponse(
-        _iter_file(session.file_path, start, length),
+        stream_body(),
         status_code=status_code,
         headers=headers,
         media_type=media_type,

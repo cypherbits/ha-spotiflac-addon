@@ -425,6 +425,94 @@ class SessionManagerTestCase(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(session.file_path.exists())
         await manager.close_all()
 
+    async def test_waiting_for_slot_unblocks_when_session_expires(self) -> None:
+        async def fake_download(url, quality, services, dest):
+            path = dest / "audio.flac"
+            path.write_bytes(b"fLaC" + b"x" * 20)
+            return path, "mock"
+
+        manager = self.make_manager(
+            fake_download,
+            session_ttl_seconds=10,
+            max_sessions=1,
+            max_wait_seconds=2,
+        )
+        await manager.prepare_storage()
+        first = await manager.create("mocktrack1")
+
+        async def advance_clock() -> None:
+            await asyncio.sleep(0.15)
+            self.now += 11
+
+        advancer = asyncio.create_task(advance_clock())
+        second = await manager.create("mocktrack1")
+        await advancer
+        self.assertNotEqual(second.session_id, first.session_id)
+        self.assertEqual(manager.active_count, 1)
+        self.assertNotIn(first.session_id, manager._sessions)
+        await manager.close_all()
+
+    async def test_cancelled_slot_wait_does_not_consume_capacity(self) -> None:
+        async def fake_download(url, quality, services, dest):
+            path = dest / "audio.flac"
+            path.write_bytes(b"fLaC" + b"x" * 20)
+            return path, "mock"
+
+        manager = self.make_manager(
+            fake_download, max_sessions=1, max_wait_seconds=5
+        )
+        await manager.prepare_storage()
+        first = await manager.create("mocktrack1")
+        waiting = asyncio.create_task(manager.create("mocktrack2"))
+        await asyncio.sleep(0.05)
+        waiting.cancel()
+        with self.assertRaises(asyncio.CancelledError):
+            await waiting
+        await manager.delete(first.session_id)
+        replacement = await manager.create("mocktrack2")
+        self.assertEqual(manager.active_count, 1)
+        await manager.delete(replacement.session_id)
+        self.assertEqual(manager.active_count, 0)
+        await manager.close_all()
+
+    async def test_session_ttl_is_refreshed_by_access(self) -> None:
+        async def fake_download(url, quality, services, dest):
+            path = dest / "audio.flac"
+            path.write_bytes(b"fLaC" + b"x" * 20)
+            return path, "mock"
+
+        manager = self.make_manager(fake_download, session_ttl_seconds=10)
+        await manager.prepare_storage()
+        session = await manager.create("mocktrack1")
+        self.now += 8
+        manager.touch(session)
+        self.now += 8
+        self.assertFalse(session.is_expired(self.now))
+        self.assertEqual(await manager.cleanup_expired(), 0)
+        self.now += 3
+        self.assertEqual(await manager.cleanup_expired(), 1)
+        self.assertNotIn(session.session_id, manager._sessions)
+        await manager.close_all()
+
+    async def test_active_stream_is_protected_from_expiry(self) -> None:
+        async def fake_download(url, quality, services, dest):
+            path = dest / "audio.flac"
+            path.write_bytes(b"fLaC" + b"x" * 20)
+            return path, "mock"
+
+        manager = self.make_manager(fake_download, session_ttl_seconds=10)
+        await manager.prepare_storage()
+        session = await manager.create("mocktrack1")
+        manager.begin_stream(session)
+        self.now += 20
+        self.assertFalse(session.is_expired(self.now))
+        self.assertEqual(await manager.cleanup_expired(), 0)
+        self.assertTrue(session.file_path.exists())
+        manager.end_stream(session)
+        self.assertEqual(await manager.cleanup_expired(), 1)
+        self.assertFalse(session.file_path.exists())
+        await manager.close_all()
+
     async def test_stale_directories_are_removed_on_startup(self) -> None:
         async def fake_download(url, quality, services, dest):
             return dest / "audio.flac", "mock"

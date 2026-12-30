@@ -20,6 +20,8 @@ from .models import AudioFormatOut
 
 LOGGER = logging.getLogger(__name__)
 
+_WAIT_POLL_SECONDS = 0.1
+
 _LOSSLESS_CODECS = {
     "flac",
     "alac",
@@ -50,10 +52,11 @@ class Session:
     expires_at: float
     requests: int = 0
     cached: bool = False
+    active_streams: int = 0
 
     def is_expired(self, now: float) -> bool:
-        """Return whether the session passed its expiry timestamp."""
-        return now >= self.expires_at
+        """Return whether an idle session passed its expiry timestamp."""
+        return self.active_streams == 0 and now >= self.expires_at
 
 
 class SessionManager:
@@ -250,19 +253,56 @@ class SessionManager:
             session.size_bytes,
         )
 
+    def touch(self, session: Session) -> None:
+        """Refresh the idle expiry of a session that is being served."""
+        session.expires_at = self._clock() + self.settings.session_ttl_seconds
+
+    def begin_stream(self, session: Session) -> None:
+        """Mark a response body as actively streaming for this session."""
+        session.active_streams += 1
+
+    def end_stream(self, session: Session) -> None:
+        """Mark one active response body as finished."""
+        session.active_streams = max(0, session.active_streams - 1)
+
+    def _log_capacity(self) -> None:
+        now = self._clock()
+        summary = ", ".join(
+            f"{session.session_id[:8]}(track={session.track_id},"
+            f"age={int(now - session.created_at)}s,"
+            f"requests={session.requests},active={session.active_streams})"
+            for session in self._sessions.values()
+        )
+        LOGGER.warning(
+            "No playback session slot available; active sessions: %s",
+            summary or "none",
+        )
+
     async def _acquire_slot(self) -> None:
         timeout = self.settings.max_wait_seconds
         if timeout == 0:
             if self._semaphore.locked():
+                self._log_capacity()
                 raise SessionCapacityError("All playback sessions are busy")
             await self._semaphore.acquire()
             return
-        try:
-            await asyncio.wait_for(self._semaphore.acquire(), timeout=timeout)
-        except TimeoutError as exc:
-            raise SessionCapacityError(
-                "All playback sessions stayed busy past the wait timeout"
-            ) from exc
+        loop = asyncio.get_running_loop()
+        deadline = loop.time() + timeout
+        while True:
+            remaining = deadline - loop.time()
+            if remaining <= 0:
+                self._log_capacity()
+                raise SessionCapacityError(
+                    "All playback sessions stayed busy past the wait timeout"
+                )
+            try:
+                await asyncio.wait_for(
+                    self._semaphore.acquire(),
+                    timeout=min(remaining, _WAIT_POLL_SECONDS),
+                )
+                return
+            except TimeoutError:
+                await self.cleanup_expired()
 
     async def get(self, session_id: str) -> Session:
         """Return an active session or raise when it is missing or expired."""
@@ -303,16 +343,20 @@ class SessionManager:
         return removed
 
     async def cleanup_expired(self) -> int:
-        """Close every session whose expiry has passed."""
+        """Close every idle session whose expiry has passed."""
         now = self._clock()
         expired = [
             session_id
-            for session_id, session in self._sessions.items()
+            for session_id, session in list(self._sessions.items())
             if session.is_expired(now)
         ]
+        removed = 0
         for session_id in expired:
+            if session_id not in self._sessions:
+                continue
             await self.delete(session_id)
-        return len(expired)
+            removed += 1
+        return removed
 
     async def close_all(self) -> None:
         """Close all sessions during shutdown."""

@@ -106,10 +106,10 @@ The generic image is published at:
 
 ```text
 ghcr.io/cypherbits/ha-spotiflac-addon:latest
-ghcr.io/cypherbits/ha-spotiflac-addon:0.3.1
+ghcr.io/cypherbits/ha-spotiflac-addon:0.3.2
 ```
 
-Use a pinned version such as `0.3.1` in production.
+Use a pinned version such as `0.3.2` in production.
 
 ### Docker Compose
 
@@ -194,12 +194,13 @@ calling Mornye again. The cache key includes the quality tier, so a lossless
 download is not reused for a Hi-Res request.
 
 Sessions in `/data/tmp` are still temporary and are removed after playback or
-expiry. Cached files are retained until `cache_ttl_days` pass without access
-or until the cache exceeds `cache_max_gb`; in that case the least recently
-used tracks are removed first. Files referenced by active sessions are
-protected from cleanup. Corrupt or incomplete cache entries are ignored and
-downloaded again, and lossy fallback results are never cached for lossless or
-Hi-Res requests.
+idle expiry. Serving a session refreshes its idle TTL, and an active audio
+stream is protected from expiry and cleanup. Cached files are retained until
+`cache_ttl_days` pass without access or until the cache exceeds
+`cache_max_gb`; in that case the least recently used tracks are removed first.
+Files referenced by active sessions are protected from cleanup. Corrupt or
+incomplete cache entries are ignored and downloaded again, and lossy fallback
+results are never cached for lossless or Hi-Res requests.
 
 ## Releases
 
@@ -230,10 +231,10 @@ The suite:
 - validates add-on metadata and version consistency;
 - builds the real container image and starts it with a Home Assistant-style
   `/data/options.json`;
-- runs 21 unit tests covering auth, metadata routes, Range/HEAD parsing,
-  session capacity, expiry, cancellation cleanup, ffprobe normalization, log
-  level parsing, the browser WebGL compatibility patch, and the shared
-  entrypoint;
+- runs 40 unit tests covering auth, metadata routes, Range/HEAD parsing,
+  session capacity, idle expiry, active-stream protection, cancelled waits,
+  cancellation cleanup, ffprobe normalization, log level parsing, the browser
+  WebGL compatibility patch, the persistent cache, and the shared entrypoint;
 - verifies that the entrypoint starts with a root-only, mode `0600`
   `/data/options.json`, matching Home Assistant;
 - runs 5 end-to-end tests against a real Mornye runtime, mock registry, real

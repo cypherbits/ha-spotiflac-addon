@@ -13,7 +13,7 @@ python scripts/validate_release.py
 Result:
 
 ```text
-Release validation passed: version 0.3.1, tag not set
+Release validation passed: version 0.3.2, tag not set
 ```
 
 The validator checks `repository.yaml`, the add-on `config.yaml` required
@@ -32,17 +32,17 @@ Result:
 
 ```text
 ==> Validate add-on and release metadata
-Release validation passed: version 0.3.1, tag not set
+Release validation passed: version 0.3.2, tag not set
 ==> Clean previous test containers
 ==> Build test images
 ==> Start mock registry and sidecar
 ==> Sidecar unit tests
-Ran 36 tests in 0.170s
+Ran 40 tests in 0.442s
 OK
 ==> Entrypoint root-only options test
 Entrypoint read root-only options and started successfully.
 ==> Sidecar end-to-end tests
-Ran 5 tests in 0.778s
+Ran 5 tests in 0.784s
 OK
 ==> Stop and remove test containers
 All test suites passed.
@@ -63,6 +63,18 @@ root-only options handling, browser solver patch idempotency, persistent cache
 reuse, quality-specific cache keys, corrupt-cache recovery, TTL and
 least-recently-used size eviction, real Mornye extension installation, real
 download, `ffprobe`, `ffmpeg -ss` seeking, and HTTP ranges.
+
+## Session lifecycle hardening (0.3.2)
+
+Version `0.3.2` fixes session capacity and expiry issues found while debugging
+playback failures. Tests verify:
+
+- a request waiting for a slot is unblocked when a session expires during the
+  wait, without relying on the periodic cleanup loop;
+- serving a session refreshes its idle TTL;
+- an in-flight audio response is protected from expiry and cleanup;
+- a cancelled slot wait does not consume capacity;
+- capacity exhaustion logs the active session details.
 
 ## Cache hardening (0.3.1)
 

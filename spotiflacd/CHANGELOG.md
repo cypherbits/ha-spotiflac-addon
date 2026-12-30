@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.3.2
+
+- Make the playback session TTL idle-based: serving `GET` or `HEAD` refreshes
+  the expiry, and an in-flight audio response is protected from expiry and
+  cleanup.
+- Make requests waiting for a session slot check expired sessions while they
+  wait, so an expiring session frees capacity immediately instead of waiting
+  for the next cleanup interval.
+- Log active session details when capacity is exhausted to make stuck sessions
+  easier to diagnose.
+- Ensure cancelled slot waits do not consume capacity.
+
 ## 0.3.1
 
 - Protect cache files referenced by active playback sessions from TTL and
