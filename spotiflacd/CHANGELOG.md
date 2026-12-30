@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.2.2
+
+- Enable software WebGL (`--enable-unsafe-swiftshader`) for Mornye's
+  browser-based Turnstile verification. GPU-less containers reported WebGL as
+  `null`, which caused verification challenges to fail even though the solver
+  clicked the checkbox.
+- Apply the solver patch at startup without modifying the installed
+  `utilities` extension; the wrapper is idempotent and optional.
+
 ## 0.2.1
 
 - Add a configurable Mornye/provider log level (`debug`, `info`, `warning`,

@@ -95,10 +95,10 @@ The generic image is published at:
 
 ```text
 ghcr.io/cypherbits/ha-spotiflac-addon:latest
-ghcr.io/cypherbits/ha-spotiflac-addon:0.2.1
+ghcr.io/cypherbits/ha-spotiflac-addon:0.2.2
 ```
 
-Use a pinned version such as `0.2.1` in production.
+Use a pinned version such as `0.2.2` in production.
 
 ### Docker Compose
 
@@ -201,9 +201,10 @@ The suite:
 - validates add-on metadata and version consistency;
 - builds the real container image and starts it with a Home Assistant-style
   `/data/options.json`;
-- runs 17 unit tests covering auth, metadata routes, Range/HEAD parsing,
+- runs 21 unit tests covering auth, metadata routes, Range/HEAD parsing,
   session capacity, expiry, cancellation cleanup, ffprobe normalization, log
-  level parsing, and the shared entrypoint;
+  level parsing, the browser WebGL compatibility patch, and the shared
+  entrypoint;
 - verifies that the entrypoint starts with a root-only, mode `0600`
   `/data/options.json`, matching Home Assistant;
 - runs 5 end-to-end tests against a real Mornye runtime, mock registry, real

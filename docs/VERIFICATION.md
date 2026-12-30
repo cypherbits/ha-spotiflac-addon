@@ -13,7 +13,7 @@ python scripts/validate_release.py
 Result:
 
 ```text
-Release validation passed: version 0.2.1, tag not set
+Release validation passed: version 0.2.2, tag not set
 ```
 
 The validator checks `repository.yaml`, the add-on `config.yaml` required
@@ -32,17 +32,17 @@ Result:
 
 ```text
 ==> Validate add-on and release metadata
-Release validation passed: version 0.2.1, tag not set
+Release validation passed: version 0.2.2, tag not set
 ==> Clean previous test containers
 ==> Build test images
 ==> Start mock registry and sidecar
 ==> Sidecar unit tests
-Ran 17 tests in 0.102s
+Ran 21 tests in 0.109s
 OK
 ==> Entrypoint root-only options test
 Entrypoint read root-only options and started successfully.
 ==> Sidecar end-to-end tests
-Ran 5 tests in 1.403s
+Ran 5 tests in 1.418s
 OK
 ==> Stop and remove test containers
 All test suites passed.
@@ -59,16 +59,32 @@ The container under test uses the shared entrypoint and a mounted
 authentication, metadata endpoints, Range/HEAD, capacity, expiry, cancellation
 cleanup, stale-directory cleanup, ffprobe normalization, option mapping,
 environment mode, token validation, log level parsing and validation,
-root-only options handling, real Mornye extension installation, real download,
-`ffprobe`, `ffmpeg -ss` seeking, and HTTP ranges.
+root-only options handling, browser solver patch idempotency, real Mornye
+extension installation, real download, `ffprobe`, `ffmpeg -ss` seeking, and
+HTTP ranges.
 
-## Log level configuration
+## Browser WebGL compatibility patch
 
-The add-on option `log_level` and environment variable
-`SPOTIFLACD_MORNYE_LOG_LEVEL` accept `debug`, `info`, `warning`, or `error`.
-`warning` is the default. Unit tests verify the default, every supported
-level, case-insensitive parsing, invalid value rejection, and the mapping from
-Home Assistant options to the environment.
+Local fingerprint testing showed that the Mornye solver launched Chromium 145
+in a GPU-less container with WebGL unavailable (`null`). A controlled A/B test
+against the real `zarz-v2` challenge produced:
+
+- without the flag: `Turnstile token not obtained after 3 attempts`;
+- with `--enable-unsafe-swiftshader`: verification succeeded on the first click.
+
+Version `0.2.2` wraps `utilities.solver.build_chromium_options()` at sidecar
+startup to add that flag when missing. The patch is applied in memory, does not
+edit the installed extension, is idempotent, and skips cleanly if `utilities`
+is unavailable.
+
+Verified against the real Mornye 2.4.7 runtime with the installed `utilities`
+extension:
+
+```text
+patch_applied= True
+flag_present= True
+flag_count= 1
+```
 
 ## Home Assistant root-only options regression
 

@@ -16,6 +16,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse, Response, StreamingResponse
 
 from . import __version__
+from .browser import ensure_solver_webgl
 from .config import Settings
 from .engine import MornyeEngine
 from .errors import (
@@ -121,6 +122,7 @@ def create_app(
         await sessions.prepare_storage()
         if settings is None:
             await resolved_engine.sync_extensions()
+            await asyncio.to_thread(ensure_solver_webgl)
         cleanup_task = asyncio.create_task(
             _cleanup_loop(sessions, resolved_settings.cleanup_interval_seconds)
         )
